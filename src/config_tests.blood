@@ -1,0 +1,88 @@
+namespace bloodrec
+
+test "format duration and bytes" {
+    assert format_duration(0.0) == "00:00:00"
+    assert format_duration(65.0) == "00:01:05"
+    assert format_duration(3661.0) == "01:01:01"
+    assert format_bytes(512u64) == "512 B"
+    assert format_bytes(2048u64) == "2 KB"
+    assert format_bytes(10485760u64) == "10.0 MB"
+    assert format_bytes(2147483648u64) == "2.00 GB"
+}
+
+test "compact folder and basename" {
+    assert compact_folder("C:\\Users\\User\\Videos\\BloodRec") == "…\\Videos\\BloodRec"
+    assert compact_folder("D:\\Clips") == "D:\\Clips"
+    assert file_basename("C:\\Users\\User\\Videos\\BloodRec\\clip_01.mp4") == "clip_01.mp4"
+    assert str_contains_ci("FortniteClient-Win64-Shipping", "fortnite")
+}
+
+test "rx580 video bitrate scaling and resolutions" {
+    let hevc_1080 = Config { codec: .Hevc, preset: .Economic, resolution: .P1080, fps: 60u32 }
+    let (t1, p1, qp1) = hevc_1080.video_rate_params()
+    assert t1 == 6000000
+    assert p1 == 9500000
+    assert qp1 == 29
+
+    let h264_1080 = Config { codec: .H264, preset: .Economic, resolution: .P1080, fps: 60u32 }
+    let (t2, _, qp2) = h264_1080.video_rate_params()
+    assert t2 == 8700000
+    assert qp2 == 28
+
+    let native_120 = Config { codec: .Hevc, preset: .Balanced, resolution: .Native, fps: 120u32 }
+    let (nw, nh) = native_120.resolution.dimensions()
+    assert nw == 0 && nh == 0
+    let (t3, _, _) = native_120.video_rate_params()
+    assert t3 > 12000000
+}
+
+test "cli flag parsing" {
+    let args: Vec<str> = ["--record-seconds", "5", "--codec", "h264", "--rc", "qvbr", "--res", "native", "--no-audio"]
+    assert arg_value(args.view_of(), "--record-seconds") is .Some(s) && s == "5"
+    assert arg_value(args.view_of(), "--codec") is .Some(c) && c == "h264"
+    assert arg_value(args.view_of(), "--rc") is .Some(rc) && rate_control_from_str(rc) == .Qvbr
+    assert arg_value(args.view_of(), "--res") is .Some(r) && res_from_str(r) == .Native
+    assert has_flag(args.view_of(), "--no-audio")
+    assert !has_flag(args.view_of(), "--probe")
+}
+
+test "rate control modes mapping" {
+    assert rate_control_from_str("qvbr").code() == 1
+    assert rate_control_from_str("CQP").code() == 2
+    assert rate_control_from_str("vbr").code() == 0
+    let c = Config { codec: .Hevc, rate_control: .Cqp, preset: .Economic }
+    let nc = c.to_native()
+    assert nc.rate_control == 2
+    assert nc.cqp_qp == 29
+}
+
+test "ui language parsing and localized labels" {
+    assert language_from_str("pt") == .Pt
+    assert language_from_str("PT-BR") == .Pt
+    assert language_from_str("en") == .En
+    assert language_from_str("EN-US") == .En
+    assert language_from_str("english") == .En
+    assert language_from_str("unknown") == .Pt
+
+    assert UiLanguage.Pt.code() == 0
+    assert UiLanguage.En.code() == 1
+    assert UiLanguage.Pt.key_name() == "pt"
+    assert UiLanguage.En.key_name() == "en"
+    assert UiLanguage.Pt.short_label() == "PT"
+    assert UiLanguage.En.short_label() == "EN"
+
+    assert QualityPreset.UltraCompact.short_label_for(.Pt) == "Ultra compacto"
+    assert QualityPreset.UltraCompact.short_label_for(.En) == "Ultra compact"
+    assert QualityPreset.High.short_label_for(.En) == "High quality"
+    assert ResolutionPreset.Native.short_label_for(.Pt) == "Nativa"
+    assert ResolutionPreset.Native.short_label_for(.En) == "Native"
+
+    let c_cqp = Config { codec: .Hevc, rate_control: .Cqp, preset: .Economic, language: .En }
+    assert c_cqp.estimate_summary_for(.Pt).contains("variável")
+    assert c_cqp.estimate_summary_for(.En).contains("uncapped")
+
+    let cf_en = ConfigFile { language: "en" }
+    let encoded = std.json.encode<ConfigFile>(cf_en)
+    let decoded: Option<ConfigFile> = try std.json.decode<ConfigFile>(encoded)
+    assert decoded is .Some(d) && language_from_str(d.language) == .En
+}

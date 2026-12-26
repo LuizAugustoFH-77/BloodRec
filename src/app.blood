@@ -1,0 +1,1562 @@
+namespace bloodrec
+
+// Default window dimensions (resizable + maximizable + fullscreen)
+priv const INIT_WIN_W: f32 = 800.0
+priv const INIT_WIN_H: f32 = 514.0
+priv const POPUP_ITEM_H: f32 = 32.0
+priv const POPUP_PAD_Y: f32 = 6.0
+
+// Neutral surfaces, burgundy selections and a high-contrast recording button.
+priv const COL_BG: u32 = 0x0D0D10
+priv const COL_SURFACE: u32 = 0x17171B
+priv const COL_STAGE: u32 = 0x1B1317
+priv const COL_PREVIEW_BG: u32 = 0x09090B
+priv const COL_CTRL: u32 = 0x222226
+priv const COL_CTRL_HOVER: u32 = 0x303036
+priv const COL_SEG_BG: u32 = 0x0E0E11
+priv const COL_SEG_ACTIVE: u32 = 0x422029
+priv const COL_LINE: u32 = 0x2B2B30
+priv const COL_BORDER: u32 = 0x39393F
+priv const COL_BORDER_HOVER: u32 = 0x93515C
+priv const COL_TEXT: u32 = 0xFAF7F8
+priv const COL_TEXT_SEC: u32 = 0xCCC8CC
+priv const COL_MUTED: u32 = 0xA49FA6
+priv const COL_DISABLED: u32 = 0x89868D
+priv const COL_CRIMSON: u32 = 0xFF576B
+priv const COL_CRIMSON_HOVER: u32 = 0xEB2843
+priv const COL_EMERALD: u32 = 0x78D9AD
+priv const COL_AMBER: u32 = 0xFFCA76
+priv const COL_POPUP_BG: u32 = 0x1C1B1F
+priv const COL_POPUP_HOVER: u32 = 0x303036
+priv const COL_WHITE: u32 = 0xFFFFFF
+priv const COL_SWITCH_OFF: u32 = 0x49484E
+priv const COL_ACCENT: u32 = 0xFF7182
+priv const COL_RECORD: u32 = 0xD41332
+priv const COL_INK: u32 = 0x23070F
+
+@derive(Copy, Eq)
+priv enum WidgetId {
+    BtnRecord,
+    BtnPause,
+    BtnFolderTop,
+    BtnScreenshot,
+    BtnFullscreen,
+    BtnTogglePreview,
+    BtnToggleLang,
+    BtnCompressTop,
+    BtnCompressLast,
+    BtnCancelCompress,
+    BtnOpenLastFile,
+    SegMonitor,
+    SegWindow,
+    PickSource,
+    BtnSettings,
+    ToggleCursor,
+    ToggleExcludeSelf,
+    ToggleSysAudio,
+    PickSysAudio,
+    PickSysGain,
+    ToggleMic,
+    PickMic,
+    PickMicGain,
+    PickAudioBitrate,
+    PickCodec,
+    ToggleFmp4Badge,
+    PickPreset,
+    PickRateControl,
+    PickResolution,
+    PickFps,
+    BtnChangeFolder,
+    ChkCountdown,
+    ChkOverlay,
+    ChkCloseToTray,
+}
+
+priv enum PopupChoice {
+    Monitor { idx: u32 },
+    Window { title: str },
+    Codec { codec: VideoCodec },
+    RateControl { mode: RateControlMode },
+    Preset { preset: QualityPreset },
+    Resolution { res: ResolutionPreset },
+    Fps { fps: u32 },
+    SysAudio { id: Option<str> },
+    SysGain { gain: u32 },
+    Mic { id: Option<str> },
+    MicGain { gain: u32 },
+    AudioBitrate { kbps: u32 },
+}
+
+priv struct PopupItem {
+    label: str
+    subtitle: str = ""
+    selected: bool = false
+    choice: PopupChoice
+}
+
+priv struct PopupState {
+    items: Vec<PopupItem>
+    hover: i32 = -1
+    width_dip: f32 = 220.0
+    height_dip: f32 = 100.0
+}
+
+@derive(Copy)
+priv struct RectF {
+    x: f32
+    y: f32
+    w: f32
+    h: f32
+}
+
+@derive(Copy)
+priv struct HitBox {
+    id: WidgetId
+    rc: RectF
+}
+
+priv struct StudioApp {
+    cfg: Config
+    probe: SystemProbe
+    windows: Vec<WindowCandidate>
+    hitboxes: Vec<HitBox>
+    hover: Option<WidgetId> = .None
+    popup: Option<PopupState> = .None
+    win_w: f32 = INIT_WIN_W
+    win_h: f32 = INIT_WIN_H
+    is_fullscreen: bool = false
+    last_rec_state: i32 = STATE_IDLE
+    last_saved_msg: str = ""
+    last_saved_path: str = ""
+    last_error: str = ""
+    free_gb: Option<f64> = .None
+    countdown_ticks: i32 = 0 // 100ms ticks remaining (30 = 3.0s)
+    tick: u64 = 0
+    disk_tick: u64 = 0
+    settings: bool = false
+    hover_tick: u64 = 0
+    inline_preview: bool = false
+    force_exit: bool = false
+    hidden_on_start_done: bool = false
+    force_preview_refresh: bool = true
+    compress_active: bool = false
+    compress_src_name: str = ""
+    compress_progress: f32 = 0.0
+}
+
+priv fn hit_test(boxes: [HitBox], px: f32, py: f32) -> Option<WidgetId> {
+    let i = boxes.len()
+    while i > 0u64 {
+        i -= 1u64
+        let hb = boxes[i]
+        if px >= hb.rc.x && px <= hb.rc.x + hb.rc.w && py >= hb.rc.y && py <= hb.rc.y + hb.rc.h {
+            return .Some(hb.id)
+        }
+    }
+    .None
+}
+
+priv fn find_hitbox(boxes: [HitBox], id: WidgetId) -> RectF {
+    for hb in boxes {
+        if hb.id == id { return hb.rc }
+    }
+    RectF { x: 24.0, y: 220.0, w: 200.0, h: 30.0 }
+}
+
+priv fn tr(lang: UiLanguage, pt: str, en: str) -> str {
+    match lang {
+        .Pt => pt.clone(),
+        .En => en.clone(),
+    }
+}
+
+priv fn monitor_friendly_label(m: MonitorInfo) -> str {
+    let num = m.index + 1u32
+    "Monitor $num · ${m.width}×${m.height}"
+}
+
+priv fn validate_before_record(mut app: StudioApp) -> bool needs { WinSys } {
+    let lang = app.cfg.language
+    // Low disk space guard (< 0.5 GB)
+    let free = get_free_space_gb(app.cfg.output_dir)
+    app.free_gb = free
+    if free is .Some(gb) {
+        if gb < 0.5 {
+            app.last_error = tr(
+                lang,
+                "Espaço em disco muito baixo (${format_fixed2(gb)} GB livres). Libere espaço ou altere a pasta.",
+                "Disk space is very low (${format_fixed2(gb)} GB free). Free up space or change the folder.",
+            )
+            app.last_saved_msg = ""
+            app.last_saved_path = ""
+            return false
+        }
+    }
+
+    if app.cfg.source_kind == .Window {
+        app.windows = enumerate_windows()
+        let hint = app.cfg.window_title_hint.trim()
+        if hint.is_empty() {
+            app.last_error = tr(
+                lang,
+                "Selecione uma janela ou use Tela.",
+                "Select a window or use Screen.",
+            )
+            app.last_saved_msg = ""
+            return false
+        }
+        let found = for w in app.windows {
+            if str_contains_ci(w.title, hint) { break true }
+        } else {
+            false
+        }
+        if !found {
+            app.last_error = tr(
+                lang,
+                "Janela '$hint' não encontrada. Escolha outra janela.",
+                "Window '$hint' not found. Choose another window.",
+            )
+            app.last_saved_msg = ""
+            return false
+        }
+    }
+    true
+}
+
+priv fn start_recording_now(mut app: StudioApp) needs { WinSys } {
+    let lang = app.cfg.language
+    let cur = WinSys.rec_get_state()
+    if cur != STATE_IDLE { return }
+    if !validate_before_record(mut app) { return }
+
+    app.last_error = ""
+    app.last_saved_msg = ""
+    app.last_saved_path = ""
+    app.hidden_on_start_done = false
+
+    let out_path = make_output_filename(app.cfg.output_dir, app.cfg.codec)
+    let ncfg = app.cfg.to_native()
+    let out_b = std.bytes.of_str(out_path)
+    let win_b = std.bytes.of_str(app.cfg.window_title_hint)
+    let sys_s = app.cfg.system_audio_device_id.clone() ?? ""
+    let mic_s = app.cfg.mic_device_id.clone() ?? ""
+    let sys_b = std.bytes.of_str(sys_s)
+    let mic_b = std.bytes.of_str(mic_s)
+
+    let ok = WinSys.rec_start(ncfg, out_b.view_of(), win_b.view_of(), sys_b.view_of(), mic_b.view_of())
+    if ok == 0 {
+        let e = get_rec_error_str()
+        app.last_error = if e.is_empty() {
+            tr(lang, "Não foi possível iniciar a gravação.", "Could not start recording.")
+        } else {
+            e
+        }
+    } else {
+        app.last_rec_state = STATE_STARTING
+    }
+}
+
+priv fn trigger_screenshot(mut app: StudioApp) needs { WinSys } {
+    let lang = app.cfg.language
+    let path = make_screenshot_filename(app.cfg.output_dir)
+    if take_screenshot_native(app.cfg.monitor_index, path) {
+        let fname = file_basename(path)
+        app.last_error = ""
+        app.last_saved_msg = tr(lang, "Captura salva: $fname", "Screenshot saved: $fname")
+        app.last_saved_path = path
+        app.free_gb = get_free_space_gb(app.cfg.output_dir)
+    } else {
+        app.last_error = tr(lang, "Falha ao salvar captura PNG.", "Failed to save PNG screenshot.")
+    }
+    paint_main(mut app)
+}
+
+priv fn toggle_record(mut app: StudioApp) needs { WinSys } {
+    close_popup(mut app)
+    if app.countdown_ticks > 0 {
+        // Cancel active countdown
+        app.countdown_ticks = 0
+        paint_main(mut app)
+        return
+    }
+    let cur = WinSys.rec_get_state()
+    if cur == STATE_IDLE {
+        if !validate_before_record(mut app) {
+            paint_main(mut app)
+            return
+        }
+        if app.cfg.countdown_secs > 0u32 {
+            app.last_error = ""
+            app.last_saved_msg = ""
+            app.countdown_ticks = (app.cfg.countdown_secs * 10u32).to_i32()
+            paint_main(mut app)
+            return
+        }
+        start_recording_now(mut app)
+    } else if cur == STATE_RECORDING || cur == STATE_PAUSED || cur == STATE_STARTING {
+        let _ = WinSys.rec_stop_async()
+        app.last_rec_state = STATE_STOPPING
+    }
+    sync_tray_and_overlay(mut app)
+    paint_main(mut app)
+}
+
+priv fn toggle_pause(mut app: StudioApp) needs { WinSys } {
+    let cur = WinSys.rec_get_state()
+    if cur == STATE_RECORDING {
+        WinSys.rec_set_paused(1)
+        app.last_rec_state = STATE_PAUSED
+    } else if cur == STATE_PAUSED {
+        WinSys.rec_set_paused(0)
+        app.last_rec_state = STATE_RECORDING
+    }
+    sync_tray_and_overlay(mut app)
+    paint_main(mut app)
+}
+
+priv fn start_compress_video(mut app: StudioApp, path: str) needs { WinSys } {
+    let lang = app.cfg.language
+    if app.compress_active { return }
+    if path.trim().is_empty() { return }
+    if compress_start_native(path, 38, 7) {
+        app.compress_active = true
+        app.compress_src_name = file_basename(path)
+        app.compress_progress = 0.0
+        app.last_error = ""
+    } else {
+        app.last_error = tr(lang, "Não foi possível iniciar a compactação AV1.", "Could not start AV1 compression.")
+    }
+    paint_main(mut app)
+}
+
+priv fn poll_compress_status(mut app: StudioApp) -> bool needs { WinSys } {
+    let lang = app.cfg.language
+    if !app.compress_active { return false }
+    let snap = get_compress_snapshot()
+    if snap.state == CMP_RUNNING {
+        app.compress_progress = snap.progress
+        return true
+    }
+    app.compress_active = false
+    app.compress_progress = 0.0
+    if snap.state == CMP_DONE {
+        let pct_str = if snap.in_bytes > 0u64 && snap.out_bytes < snap.in_bytes {
+            let saved = ((snap.in_bytes - snap.out_bytes).to_f64() * 100.0) / snap.in_bytes.to_f64()
+            " (-${format_fixed0(saved)}%)"
+        } else {
+            ""
+        }
+        app.last_error = ""
+        app.last_saved_path = snap.out_path
+        let av1_lbl = tr(lang, "AV1 pronto:", "AV1 ready:")
+        app.last_saved_msg = "$av1_lbl ${format_bytes(snap.in_bytes)} → ${format_bytes(snap.out_bytes)}$pct_str"
+        app.free_gb = get_free_space_gb(app.cfg.output_dir)
+    } else if snap.state == CMP_ERROR {
+        app.last_error = if snap.err_msg.is_empty() {
+            tr(lang, "Falha ao compactar vídeo em AV1.", "Failed to compress video to AV1.")
+        } else {
+            snap.err_msg
+        }
+    }
+    true
+}
+
+priv fn handle_rec_state_transition(mut app: StudioApp) needs { WinSys } {
+    let lang = app.cfg.language
+    let _ = poll_compress_status(mut app)
+    let st = get_rec_snapshot()
+    let cur = st.state
+
+    if cur == STATE_RECORDING && app.last_rec_state == STATE_STARTING {
+        if app.cfg.minimize_to_tray_on_record && !app.hidden_on_start_done {
+            app.hidden_on_start_done = true
+            WinSys.ui_show_main(0)
+        }
+    }
+
+    if cur == STATE_IDLE && app.last_rec_state != STATE_IDLE {
+        let err = get_rec_error_str()
+        let out_p = get_rec_output_path_str()
+        let saved_lbl = tr(lang, "Salvo:", "Saved:")
+        if !err.is_empty() {
+            app.last_error = err
+            if st.frames_encoded > 0u64 && st.file_bytes > 0u64 {
+                let fname = file_basename(out_p)
+                app.last_saved_msg = "$saved_lbl $fname · ${format_bytes(st.file_bytes)}"
+                app.last_saved_path = out_p
+            }
+        } else if st.file_bytes > 0u64 {
+            app.last_error = ""
+            let fname = file_basename(out_p)
+            app.last_saved_msg = "$saved_lbl $fname · ${format_bytes(st.file_bytes)}"
+            app.last_saved_path = out_p
+        }
+        app.free_gb = get_free_space_gb(app.cfg.output_dir)
+        update_overlay(OverlayOpts { visible: false, paused: false, blink_on: false }, "")
+    }
+
+    app.last_rec_state = cur
+    sync_tray_and_overlay(mut app)
+    paint_main(mut app)
+}
+
+priv fn sync_tray_and_overlay(mut app: StudioApp) needs { WinSys } {
+    let lang = app.cfg.language
+    let st = get_rec_snapshot()
+    let cur = st.state
+    let secs = st.elapsed_ms.to_f64() / 1000.0
+    if cur == STATE_RECORDING {
+        let tip = "BloodRec — REC ${format_duration(secs)} · ${format_bytes(st.file_bytes)}"
+        update_tray(1, tip)
+        if app.cfg.show_overlay_pill {
+            let blink = ((app.tick / 5u64) % 2u64) == 0u64
+            let lbl = "${format_duration(secs)} · ${format_bytes(st.file_bytes)}"
+            update_overlay(OverlayOpts { visible: true, paused: false, blink_on: blink }, lbl)
+        } else {
+            update_overlay(OverlayOpts { visible: false, paused: false, blink_on: false }, "")
+        }
+    } else if cur == STATE_PAUSED {
+        let tip = tr(
+            lang,
+            "BloodRec — Pausado (${format_duration(secs)})",
+            "BloodRec — Paused (${format_duration(secs)})",
+        )
+        update_tray(2, tip)
+        if app.cfg.show_overlay_pill {
+            let lbl = tr(
+                lang,
+                "PAUSA · ${format_duration(secs)}",
+                "PAUSED · ${format_duration(secs)}",
+            )
+            update_overlay(OverlayOpts { visible: true, paused: true, blink_on: true }, lbl)
+        } else {
+            update_overlay(OverlayOpts { visible: false, paused: false, blink_on: false }, "")
+        }
+    } else if cur == STATE_STARTING {
+        update_tray(1, tr(lang, "BloodRec — Iniciando...", "BloodRec — Starting..."))
+    } else if cur == STATE_STOPPING {
+        update_tray(2, tr(lang, "BloodRec — Finalizando MP4...", "BloodRec — Finalizing MP4..."))
+    } else {
+        update_tray(0, tr(lang, "BloodRec — Pronto (F9)", "BloodRec — Ready (F9)"))
+        update_overlay(OverlayOpts { visible: false, paused: false, blink_on: false }, "")
+    }
+}
+
+priv fn close_popup(mut app: StudioApp) needs { WinSys } {
+    if app.popup.is_some() {
+        app.popup = .None
+        WinSys.ui_popup_close()
+    }
+}
+
+priv fn open_popup(mut app: StudioApp, move items: Vec<PopupItem>, anchor: RectF, min_w: f32) needs { WinSys } {
+    if items.is_empty() { return }
+    let needed = min_w
+    for it in items {
+        let label_w = measure_text_w(TF_POPUP_ITEM, 1000.0, POPUP_ITEM_H, it.label)
+        let extra = if it.subtitle.is_empty() { 0.0 } else { 16.0 + measure_text_w(TF_SMALL_RIGHT, 500.0, POPUP_ITEM_H, it.subtitle) }
+        needed = std.num.max(needed, std.num.min(420.0, label_w + extra + 48.0))
+    }
+    let w_dip = needed
+    let h_dip = POPUP_PAD_Y * 2.0 + items.len().to_f64().to_f32() * POPUP_ITEM_H
+
+    app.popup = .Some(PopupState {
+        items: move items,
+        hover: -1,
+        width_dip: w_dip,
+        height_dip: h_dip,
+    })
+    WinSys.ui_popup_open(anchor.x, anchor.y, anchor.y + anchor.h, w_dip, h_dip)
+    paint_popup(app)
+}
+
+priv fn apply_popup_choice(mut app: StudioApp, move choice: PopupChoice) needs { WinSys, std.sys.Env, std.sys.Fs } {
+    match move choice {
+        .Monitor { idx } => {
+            app.last_error = ""
+            app.cfg.monitor_index = idx
+            app.force_preview_refresh = true
+        },
+        .Window { title } => {
+            app.last_error = ""
+            app.cfg.window_title_hint = title
+            app.force_preview_refresh = true
+        },
+        .Codec { codec } => app.cfg.codec = codec,
+        .RateControl { mode } => app.cfg.rate_control = mode,
+        .Preset { preset } => app.cfg.preset = preset,
+        .Resolution { res } => app.cfg.resolution = res,
+        .Fps { fps } => app.cfg.fps = fps,
+        .SysAudio { id } => app.cfg.system_audio_device_id = id,
+        .SysGain { gain } => app.cfg.sys_gain_percent = gain,
+        .Mic { id } => app.cfg.mic_device_id = id,
+        .MicGain { gain } => app.cfg.mic_gain_percent = gain,
+        .AudioBitrate { kbps } => app.cfg.audio_bitrate_kbps = kbps,
+    }
+    app.cfg.save()
+    paint_main(mut app)
+}
+
+priv fn handle_widget_click(mut app: StudioApp, id: WidgetId) needs { WinSys, std.sys.Env, std.sys.Fs } {
+    let lang = app.cfg.language
+    let busy = WinSys.rec_get_state() != STATE_IDLE || app.countdown_ticks > 0
+    let anchor = find_hitbox(app.hitboxes.view_of(), id)
+
+    match id {
+        .BtnToggleLang => {
+            close_popup(mut app)
+            app.cfg.language = match app.cfg.language { .Pt => .En, .En => .Pt }
+            app.cfg.save()
+            WinSys.ui_set_language(app.cfg.language.code())
+            sync_tray_and_overlay(mut app)
+            paint_main(mut app)
+            return
+        },
+        .BtnRecord => {
+            toggle_record(mut app)
+            return
+        },
+        .BtnPause => {
+            toggle_pause(mut app)
+            return
+        },
+        .BtnFolderTop => {
+            open_folder_native(app.cfg.output_dir)
+            return
+        },
+        .BtnScreenshot => {
+            trigger_screenshot(mut app)
+            return
+        },
+        .BtnFullscreen => {
+            close_popup(mut app)
+            WinSys.ui_toggle_fullscreen()
+            app.is_fullscreen = WinSys.ui_is_fullscreen() != 0
+            return
+        },
+        .BtnTogglePreview => {
+            let enable = !preview_visible(app)
+            app.cfg.show_preview = enable
+            app.inline_preview = enable
+            app.force_preview_refresh = true
+            app.cfg.save()
+            if !app.is_fullscreen {
+                if enable && !preview_fits(app.win_h) {
+                    WinSys.ui_set_client_size(1100.0, 680.0)
+                } else if !enable && preview_fits(app.win_h) {
+                    WinSys.ui_set_client_size(INIT_WIN_W, INIT_WIN_H)
+                }
+            }
+        },
+        .BtnOpenLastFile => {
+            if !app.last_saved_path.is_empty() {
+                open_file_native(app.last_saved_path)
+            }
+            return
+        },
+        .BtnCompressTop => {
+            close_popup(mut app)
+            if app.compress_active {
+                let _ = WinSys.compress_cancel()
+                return
+            }
+            if pick_video_file_native(app.cfg.output_dir) is .Some(vpath) {
+                start_compress_video(mut app, vpath)
+            }
+            return
+        },
+        .BtnCompressLast => {
+            close_popup(mut app)
+            if !app.compress_active && !app.last_saved_path.is_empty() {
+                let p = app.last_saved_path.clone()
+                start_compress_video(mut app, p)
+            }
+            return
+        },
+        .BtnCancelCompress => {
+            if app.compress_active {
+                let _ = WinSys.compress_cancel()
+            }
+            return
+        },
+        .BtnChangeFolder => {
+            if busy { return }
+            close_popup(mut app)
+            if pick_folder_native() is .Some(dir) {
+                app.cfg.output_dir = dir
+                app.free_gb = get_free_space_gb(app.cfg.output_dir)
+                app.cfg.save()
+                paint_main(mut app)
+            }
+            return
+        },
+        .BtnSettings => {
+            app.settings = !app.settings
+            app.hover = .None
+        },
+        .SegMonitor => {
+            if busy { return }
+            app.cfg.source_kind = .Monitor
+            app.last_error = ""
+            app.force_preview_refresh = true
+            app.cfg.save()
+        },
+        .SegWindow => {
+            if busy { return }
+            app.windows = enumerate_windows()
+            app.cfg.source_kind = .Window
+            for w in app.windows {
+                if w.is_fortnite {
+                    app.cfg.window_title_hint = w.title.clone()
+                    break
+                }
+            }
+            app.last_error = ""
+            app.force_preview_refresh = true
+            app.cfg.save()
+        },
+        .PickSource => {
+            if busy { return }
+            match app.cfg.source_kind {
+                .Monitor => {
+                    let items: Vec<PopupItem> = []
+                    for m in app.probe.monitors {
+                        items.push(PopupItem {
+                            label: monitor_friendly_label(m),
+                            selected: m.index == app.cfg.monitor_index,
+                            choice: .Monitor { idx: m.index },
+                        })
+                    }
+                    open_popup(mut app, move items, anchor, anchor.w)
+                    return
+                },
+                .Window => {
+                    app.windows = enumerate_windows()
+                    let items: Vec<PopupItem> = []
+                    let lim = std.num.min(app.windows.len(), 14u64)
+                    for i in 0u64..lim {
+                        let w = app.windows[i]
+                        let sub = if w.is_fortnite { tr(lang, "Jogo", "Game") } else { "${w.width}×${w.height}" }
+                        items.push(PopupItem {
+                            label: w.title.clone(),
+                            subtitle: sub,
+                            selected: w.title == app.cfg.window_title_hint,
+                            choice: .Window { title: w.title.clone() },
+                        })
+                    }
+                    if items.is_empty() {
+                        app.last_error = tr(lang, "Nenhuma janela disponível.", "No windows available.")
+                        paint_main(mut app)
+                        return
+                    }
+                    let mw = if anchor.w > 280.0 { anchor.w } else { 280.0 }
+                    open_popup(mut app, move items, anchor, mw)
+                    return
+                },
+            }
+        },
+        .PickCodec => {
+            if busy { return }
+            let items: Vec<PopupItem> = [
+                PopupItem { label: "H.265 / HEVC", subtitle: tr(lang, "menor arquivo", "smaller file"), selected: app.cfg.codec == .Hevc, choice: .Codec { codec: .Hevc } },
+                PopupItem { label: "H.264 / AVC", subtitle: tr(lang, "compatibilidade", "compatibility"), selected: app.cfg.codec == .H264, choice: .Codec { codec: .H264 } },
+            ]
+            open_popup(mut app, move items, anchor, 260.0)
+            return
+        },
+        .ToggleFmp4Badge => {
+            if busy || app.cfg.codec != .H264 { return }
+            app.cfg.crash_safe_fmp4 = !app.cfg.crash_safe_fmp4
+            app.cfg.save()
+        },
+        .PickPreset => {
+            if busy { return }
+            let items: Vec<PopupItem> = [
+                PopupItem { label: QualityPreset.UltraCompact.short_label_for(lang), subtitle: tr(lang, "mínimo espaço", "smallest file"), selected: app.cfg.preset == .UltraCompact, choice: .Preset { preset: .UltraCompact } },
+                PopupItem { label: QualityPreset.Economic.short_label_for(lang), selected: app.cfg.preset == .Economic, choice: .Preset { preset: .Economic } },
+                PopupItem { label: QualityPreset.Balanced.short_label_for(lang), subtitle: tr(lang, "mais nitidez", "sharper"), selected: app.cfg.preset == .Balanced, choice: .Preset { preset: .Balanced } },
+                PopupItem { label: QualityPreset.High.short_label_for(lang), selected: app.cfg.preset == .High, choice: .Preset { preset: .High } },
+            ]
+            open_popup(mut app, move items, anchor, 236.0)
+            return
+        },
+        .PickRateControl => {
+            if busy { return }
+            let items: Vec<PopupItem> = [
+                PopupItem { label: "QVBR", subtitle: tr(lang, "adaptativo", "adaptive"), selected: app.cfg.rate_control == .Qvbr, choice: .RateControl { mode: .Qvbr } },
+                PopupItem { label: "CQP", subtitle: tr(lang, "qualidade constante", "constant quality"), selected: app.cfg.rate_control == .Cqp, choice: .RateControl { mode: .Cqp } },
+                PopupItem { label: "VBR", subtitle: tr(lang, "bitrate previsível", "predictable bitrate"), selected: app.cfg.rate_control == .Vbr, choice: .RateControl { mode: .Vbr } },
+            ]
+            open_popup(mut app, move items, anchor, 240.0)
+            return
+        },
+        .PickResolution => {
+            if busy { return }
+            let items: Vec<PopupItem> = [
+                PopupItem { label: ResolutionPreset.Native.short_label_for(lang), subtitle: tr(lang, "sem escala", "no scaling"), selected: app.cfg.resolution == .Native, choice: .Resolution { res: .Native } },
+                PopupItem { label: "1440p", subtitle: "2560×1440", selected: app.cfg.resolution == .P1440, choice: .Resolution { res: .P1440 } },
+                PopupItem { label: "1080p", subtitle: "1920×1080", selected: app.cfg.resolution == .P1080, choice: .Resolution { res: .P1080 } },
+                PopupItem { label: "900p", subtitle: "1600×900", selected: app.cfg.resolution == .P900, choice: .Resolution { res: .P900 } },
+                PopupItem { label: "720p", subtitle: "1280×720", selected: app.cfg.resolution == .P720, choice: .Resolution { res: .P720 } },
+            ]
+            open_popup(mut app, move items, anchor, 200.0)
+            return
+        },
+        .PickFps => {
+            if busy { return }
+            let items: Vec<PopupItem> = [
+                PopupItem { label: "120 FPS", selected: app.cfg.fps == 120u32, choice: .Fps { fps: 120u32 } },
+                PopupItem { label: "60 FPS", selected: app.cfg.fps == 60u32, choice: .Fps { fps: 60u32 } },
+                PopupItem { label: "30 FPS", selected: app.cfg.fps == 30u32, choice: .Fps { fps: 30u32 } },
+            ]
+            open_popup(mut app, move items, anchor, 190.0)
+            return
+        },
+        .ToggleCursor => {
+            if busy { return }
+            app.cfg.capture_cursor = !app.cfg.capture_cursor
+            app.cfg.save()
+        },
+        .ToggleExcludeSelf => {
+            app.cfg.exclude_from_capture = !app.cfg.exclude_from_capture
+            WinSys.ui_set_exclude_from_capture(if app.cfg.exclude_from_capture { 1 } else { 0 })
+            app.cfg.save()
+        },
+        .ToggleSysAudio => {
+            if busy { return }
+            app.cfg.capture_system_audio = !app.cfg.capture_system_audio
+            app.cfg.save()
+        },
+        .PickSysAudio => {
+            if busy || !app.cfg.capture_system_audio { return }
+            let items: Vec<PopupItem> = [
+                PopupItem { label: tr(lang, "Padrão do Windows", "Windows default"), selected: app.cfg.system_audio_device_id.is_none(), choice: .SysAudio { id: .None } },
+            ]
+            for d in app.probe.render_devices {
+                let sel = if app.cfg.system_audio_device_id is .Some(cid) { cid == d.id } else { false }
+                items.push(PopupItem { label: d.name.clone(), selected: sel, choice: .SysAudio { id: .Some(d.id.clone()) } })
+            }
+            open_popup(mut app, move items, anchor, 290.0)
+            return
+        },
+        .PickSysGain => {
+            if busy || !app.cfg.capture_system_audio { return }
+            let gains: [u32; 5] = [50u32, 75u32, 100u32, 125u32, 150u32]
+            let items: Vec<PopupItem> = []
+            for g in gains {
+                items.push(PopupItem { label: "$g%", selected: app.cfg.sys_gain_percent == g, choice: .SysGain { gain: g } })
+            }
+            open_popup(mut app, move items, anchor, 92.0)
+            return
+        },
+        .ToggleMic => {
+            if busy { return }
+            app.cfg.capture_mic = !app.cfg.capture_mic
+            app.cfg.save()
+        },
+        .PickMic => {
+            if busy || !app.cfg.capture_mic { return }
+            let items: Vec<PopupItem> = [
+                PopupItem { label: tr(lang, "Padrão do Windows", "Windows default"), selected: app.cfg.mic_device_id.is_none(), choice: .Mic { id: .None } },
+            ]
+            for d in app.probe.capture_devices {
+                let sel = if app.cfg.mic_device_id is .Some(cid) { cid == d.id } else { false }
+                items.push(PopupItem { label: d.name.clone(), selected: sel, choice: .Mic { id: .Some(d.id.clone()) } })
+            }
+            open_popup(mut app, move items, anchor, 270.0)
+            return
+        },
+        .PickMicGain => {
+            if busy || !app.cfg.capture_mic { return }
+            let gains: [u32; 6] = [50u32, 75u32, 100u32, 125u32, 150u32, 200u32]
+            let items: Vec<PopupItem> = []
+            for g in gains {
+                items.push(PopupItem { label: "$g%", selected: app.cfg.mic_gain_percent == g, choice: .MicGain { gain: g } })
+            }
+            open_popup(mut app, move items, anchor, 92.0)
+            return
+        },
+        .PickAudioBitrate => {
+            if busy { return }
+            let items: Vec<PopupItem> = [
+                PopupItem { label: "96 kbps", selected: app.cfg.audio_bitrate_kbps == 96u32, choice: .AudioBitrate { kbps: 96u32 } },
+                PopupItem { label: "128 kbps", selected: app.cfg.audio_bitrate_kbps == 128u32, choice: .AudioBitrate { kbps: 128u32 } },
+                PopupItem { label: "192 kbps", selected: app.cfg.audio_bitrate_kbps == 192u32, choice: .AudioBitrate { kbps: 192u32 } },
+            ]
+            open_popup(mut app, move items, anchor, 210.0)
+            return
+        },
+        .ChkCountdown => {
+            app.cfg.countdown_secs = if app.cfg.countdown_secs == 0u32 { 3u32 } else { 0u32 }
+            app.cfg.save()
+        },
+        .ChkOverlay => {
+            app.cfg.show_overlay_pill = !app.cfg.show_overlay_pill
+            app.cfg.save()
+            sync_tray_and_overlay(mut app)
+        },
+        .ChkCloseToTray => {
+            app.cfg.close_to_tray = !app.cfg.close_to_tray
+            app.cfg.save()
+        },
+    }
+
+    paint_main(mut app)
+}
+
+// DirectWrite's Segoe Fluent Icons, included in Windows 11.
+priv const ICON_SCREEN: str = ""
+priv const ICON_WINDOW: str = ""
+priv const ICON_AUDIO: str = ""
+priv const ICON_MIC: str = ""
+priv const ICON_VIDEO: str = ""
+priv const ICON_FOLDER: str = ""
+priv const ICON_OPTIONS: str = ""
+priv const ICON_PREVIEW: str = ""
+priv const ICON_CAMERA: str = ""
+priv const ICON_EXPAND: str = ""
+priv const ICON_SHRINK: str = ""
+priv const ICON_PAUSE: str = ""
+priv const ICON_PLAY: str = ""
+priv const ICON_BACK: str = ""
+
+priv fn box(x: f32, y: f32, w: f32, h: f32) -> RectF {
+    RectF { x: x, y: y, w: w, h: h }
+}
+
+priv fn icon(glyph: str, cx: f32, cy: f32, col: u32) needs { WinSys } {
+    draw_text(RT_MAIN, TF_ICON, cx - 12.0, cy - 12.0, 24.0, 24.0, col, 1.0, glyph)
+}
+
+priv fn interactive(mut app: StudioApp, id: WidgetId, rc: RectF, disabled: bool) -> bool {
+    if disabled { return false }
+    app.hitboxes.push(HitBox { id: id, rc: rc })
+    app.hover is .Some(h) && h == id
+}
+
+priv fn panel(rc: RectF, fill: u32, border: u32) needs { WinSys } {
+    WinSys.d2d_fill_rr(RT_MAIN, rc.x, rc.y, rc.w, rc.h, 16.0, fill, 1.0)
+    WinSys.d2d_stroke_rr(RT_MAIN, rc.x, rc.y, rc.w, rc.h, 16.0, border, 1.0, 1.0)
+}
+
+priv fn draw_select(mut app: StudioApp, id: WidgetId, rc: RectF, value: str, disabled: bool) needs { WinSys } {
+    let hover = interactive(mut app, id, rc, disabled)
+    if id != .PickSysAudio && id != .PickMic || hover {
+        WinSys.d2d_fill_rr(RT_MAIN, rc.x, rc.y, rc.w, rc.h, 8.0, if hover { COL_CTRL_HOVER } else { COL_CTRL }, if disabled { 0.4 } else { 1.0 })
+        WinSys.d2d_stroke_rr(RT_MAIN, rc.x, rc.y, rc.w, rc.h, 8.0, if hover { COL_BORDER_HOVER } else { COL_BORDER }, 0.85, 1.0)
+    }
+    let fg = if disabled { COL_DISABLED } else { COL_TEXT }
+    draw_text(RT_MAIN, TF_BODY, rc.x + 12.0, rc.y, rc.w - 36.0, rc.h, fg, 1.0, value)
+    if !disabled {
+        let cx = rc.x + rc.w - 16.0
+        let cy = rc.y + rc.h * 0.5
+        let c = if hover { COL_TEXT } else { COL_TEXT_SEC }
+        WinSys.d2d_line(RT_MAIN, cx - 4.0, cy - 2.0, cx, cy + 2.0, c, 1.0, 1.4)
+        WinSys.d2d_line(RT_MAIN, cx, cy + 2.0, cx + 4.0, cy - 2.0, c, 1.0, 1.4)
+    }
+}
+
+priv fn toggle(mut app: StudioApp, id: WidgetId, rc: RectF, label: str, on: bool, disabled: bool) needs { WinSys } {
+    let hover = interactive(mut app, id, rc, disabled)
+    let x = rc.x + rc.w - 36.0
+    let cy = rc.y + rc.h * 0.5
+    let fg = if disabled { COL_DISABLED } else if hover { COL_TEXT } else { COL_TEXT_SEC }
+    draw_text(RT_MAIN, TF_BODY, rc.x, rc.y, rc.w - 42.0, rc.h, fg, 1.0, label)
+    let track = if on { COL_RECORD } else if hover { COL_BORDER_HOVER } else { COL_SWITCH_OFF }
+    WinSys.d2d_fill_rr(RT_MAIN, x, cy - 10.0, 36.0, 20.0, 10.0, track, if disabled { 0.5 } else { 1.0 })
+    WinSys.d2d_circle(RT_MAIN, if on { x + 26.0 } else { x + 10.0 }, cy, if hover { 7.8 } else { 6.8 }, COL_WHITE, 1.0)
+}
+
+priv fn tool(mut app: StudioApp, id: WidgetId, rc: RectF, glyph: str, title: str, active: bool) needs { WinSys } {
+    let hover = interactive(mut app, id, rc, false)
+    let fg = if active { COL_ACCENT } else if hover { COL_TEXT } else { COL_TEXT_SEC }
+    if active || hover {
+        WinSys.d2d_fill_rr(RT_MAIN, rc.x, rc.y, rc.w, rc.h, 9.0, if active { COL_SEG_ACTIVE } else { COL_CTRL_HOVER }, 1.0)
+    }
+    let inset: f32 = if glyph.is_empty() { 0.0 } else { 26.0 }
+    if !glyph.is_empty() { icon(glyph, rc.x + 19.0, rc.y + rc.h * 0.5, fg) }
+    if !title.is_empty() {
+        draw_text(RT_MAIN, TF_SMALL_CENTER, rc.x + inset, rc.y, rc.w - inset, rc.h, fg, 1.0, title)
+    }
+}
+
+priv fn toolbar(mut app: StudioApp, x: f32, w: f32) needs { WinSys } {
+    let lang = app.cfg.language
+    // A drop with a recording dot, matching the Windows icon.
+    let cx = x + 12.0
+    for i in 0u64..18u64 {
+        let t = i.to_f64().to_f32() / 17.0
+        let half = 0.35 + t * (13.0 - 2.55 * t)
+        WinSys.d2d_line(RT_MAIN, cx - half, 17.0 + t * 16.0, cx + half, 17.0 + t * 16.0, 0xF22F44u32, 1.0, 1.3)
+    }
+    WinSys.d2d_circle(RT_MAIN, cx, 36.0, 11.0, 0xF22F44u32, 1.0)
+    WinSys.d2d_circle(RT_MAIN, cx, 36.0, 4.5, COL_WHITE, 1.0)
+    draw_text(RT_MAIN, TF_BRAND, x + 36.0, 12.0, 116.0, 40.0, COL_TEXT, 1.0, "BloodRec")
+
+    let r = x + w
+    let visible = preview_visible(app)
+    let settings = app.settings
+    let fullscreen = app.is_fullscreen
+    let compressing = app.compress_active
+    tool(mut app, .BtnToggleLang, box(r - 388.0, 14.0, 40.0, 36.0), "", lang.short_label(), false)
+    tool(mut app, .BtnCompressTop, box(r - 346.0, 14.0, 46.0, 36.0), "", "AV1", compressing)
+    tool(mut app, .BtnScreenshot, box(r - 296.0, 14.0, 38.0, 36.0), ICON_CAMERA, "", false)
+    tool(mut app, .BtnFullscreen, box(r - 254.0, 14.0, 38.0, 36.0), if fullscreen { ICON_SHRINK } else { ICON_EXPAND }, "", fullscreen)
+    WinSys.d2d_fill_rect(RT_MAIN, r - 206.0, 22.0, 1.0, 20.0, COL_BORDER, 1.0)
+    tool(mut app, .BtnTogglePreview, box(r - 196.0, 14.0, 94.0, 36.0), ICON_PREVIEW, tr(lang, "Prévia", "Preview"), visible)
+    let caption = if settings { tr(lang, "Voltar", "Back") } else { tr(lang, "Ajustes", "Settings") }
+    tool(mut app, .BtnSettings, box(r - 98.0, 14.0, 98.0, 36.0), if settings { ICON_BACK } else { ICON_OPTIONS }, caption, settings)
+}
+
+priv fn heading(rc: RectF, glyph: str, text: str) needs { WinSys } {
+    icon(glyph, rc.x + 29.0, rc.y + 29.0, COL_ACCENT)
+    draw_text(RT_MAIN, TF_SECTION, rc.x + 48.0, rc.y + 14.0, rc.w - 68.0, 30.0, COL_TEXT, 1.0, text)
+}
+
+priv fn segment(mut app: StudioApp, id: WidgetId, rc: RectF, label: str, selected: bool, busy: bool) needs { WinSys } {
+    let hover = interactive(mut app, id, rc, busy)
+    if selected || hover {
+        WinSys.d2d_fill_rr(RT_MAIN, rc.x, rc.y, rc.w, rc.h, 7.0, if selected { COL_SEG_ACTIVE } else { COL_CTRL }, 1.0)
+    }
+    draw_text(RT_MAIN, TF_SMALL_CENTER, rc.x, rc.y, rc.w, rc.h, if selected { COL_ACCENT } else { COL_TEXT_SEC }, 1.0, label)
+}
+
+priv fn audio_row(mut app: StudioApp, rc: RectF, mic: bool, busy: bool, st: RecStatsC) needs { WinSys } {
+    let lang = app.cfg.language
+    let on = if mic { app.cfg.capture_mic } else { app.cfg.capture_system_audio }
+    let label = if mic { tr(lang, "Microfone", "Microphone") } else { tr(lang, "Sistema", "System") }
+    let cy = rc.y + rc.h * 0.5
+    let fg = if on { COL_TEXT } else { COL_MUTED }
+    icon(if mic { ICON_MIC } else { ICON_AUDIO }, rc.x + 9.0, cy, fg)
+    draw_text(RT_MAIN, TF_BODY, rc.x + 28.0, rc.y, 88.0, rc.h, fg, 1.0, label)
+    let id = if mic { WidgetId.ToggleMic } else { WidgetId.ToggleSysAudio }
+    toggle(mut app, id, rc, "", on, busy)
+    if on {
+        let name = if mic {
+            device_display_name_for(app.probe.capture_devices.view_of(), app.cfg.mic_device_id, lang)
+        } else {
+            device_display_name_for(app.probe.render_devices.view_of(), app.cfg.system_audio_device_id, lang)
+        }
+        let selector = box(rc.x + 115.0, cy - 16.0, rc.w - 163.0, 32.0)
+        draw_select(mut app, if mic { WidgetId.PickMic } else { WidgetId.PickSysAudio }, selector, name, busy)
+        if st.state == STATE_RECORDING || st.state == STATE_PAUSED {
+            let level = if mic { st.mic_audio_level } else { st.sys_audio_level }
+            let meter = std.num.clamp(level, 0.0, 1.0)
+            let col = if meter > 0.88 { COL_CRIMSON } else if meter > 0.65 { COL_AMBER } else { COL_EMERALD }
+            WinSys.d2d_fill_rr(RT_MAIN, selector.x, cy + 13.0, selector.w, 3.0, 1.5, COL_BORDER, 1.0)
+            if meter > 0.01 { WinSys.d2d_fill_rr(RT_MAIN, selector.x, cy + 13.0, selector.w * meter, 3.0, 1.5, col, 1.0) }
+        }
+    }
+}
+
+priv fn capture_panel(mut app: StudioApp, rc: RectF, busy: bool, st: RecStatsC) needs { WinSys } {
+    let lang = app.cfg.language
+    let x = rc.x + 20.0
+    let w = rc.w - 40.0
+    let y = rc.y
+    let monitor = app.cfg.source_kind == .Monitor
+    panel(rc, COL_SURFACE, COL_LINE)
+    heading(rc, ICON_SCREEN, tr(lang, "Captura", "Capture"))
+    let cursor = app.cfg.capture_cursor
+    toggle(mut app, .ToggleCursor, box(x + w - 92.0, y + 11.0, 92.0, 36.0), "Cursor", cursor, busy)
+    let half = (w - 6.0) * 0.5
+    WinSys.d2d_fill_rr(RT_MAIN, x, y + 54.0, w, 40.0, 10.0, COL_SEG_BG, 1.0)
+    segment(mut app, .SegMonitor, box(x + 3.0, y + 57.0, half, 34.0), tr(lang, "Tela", "Screen"), monitor, busy)
+    segment(mut app, .SegWindow, box(x + 3.0 + half, y + 57.0, half, 34.0), tr(lang, "Janela", "Window"), !monitor, busy)
+    let src = if monitor {
+        let idx = app.cfg.monitor_index.to_u64()
+        if idx < app.probe.monitors.len() { monitor_friendly_label(app.probe.monitors[idx]) } else { tr(lang, "Monitor principal", "Primary monitor") }
+    } else if app.cfg.window_title_hint.trim().is_empty() {
+        tr(lang, "Escolher janela", "Choose window")
+    } else {
+        app.cfg.window_title_hint.clone()
+    }
+    draw_select(mut app, .PickSource, box(x, y + 104.0, w, 36.0), src, busy)
+    let split = y + 140.0 + (rc.h - 140.0) * 0.14
+    WinSys.d2d_fill_rect(RT_MAIN, x, split, w, 1.0, COL_LINE, 1.0)
+    let row = (y + rc.h - split - 12.0) * 0.5
+    audio_row(mut app, box(x, split + 4.0, w, row), false, busy, st)
+    audio_row(mut app, box(x, split + 4.0 + row, w, row), true, busy, st)
+}
+
+priv fn field(mut app: StudioApp, rc: RectF, id: WidgetId, label: str, value: str, busy: bool) needs { WinSys } {
+    let lw = if rc.w > 310.0 { 118.0 } else { 104.0 }
+    draw_text(RT_MAIN, TF_BODY, rc.x, rc.y, lw - 6.0, rc.h, COL_TEXT_SEC, 1.0, label)
+    draw_select(mut app, id, box(rc.x + lw, rc.y, rc.w - lw, rc.h), value, busy)
+}
+
+priv fn row_box(rc: RectF, row: f32) -> RectF {
+    box(rc.x + 20.0, rc.y + 55.0 + row * (rc.h - 111.0) / 3.0, rc.w - 40.0, 36.0)
+}
+
+priv fn video_panel(mut app: StudioApp, rc: RectF, busy: bool) needs { WinSys } {
+    let lang = app.cfg.language
+    panel(rc, COL_SURFACE, COL_LINE)
+    heading(rc, ICON_VIDEO, tr(lang, "Vídeo", "Video"))
+    let hi = app.cfg.estimated_mb_per_min()
+    let estimate = match app.cfg.rate_control {
+        .Vbr => "≈ ${format_fixed0(hi)} MB/min",
+        .Qvbr => "${format_fixed0(hi * 0.35)}–${format_fixed0(hi)} MB/min",
+        .Cqp => tr(lang, "Tamanho variável", "Variable size"),
+    }
+    draw_text(RT_MAIN, TF_SMALL_RIGHT, rc.x + 114.0, rc.y + 14.0, rc.w - 134.0, 30.0, COL_MUTED, 1.0, estimate)
+    let res = app.cfg.resolution.short_label_for(lang)
+    let fps = "${app.cfg.fps} FPS"
+    let quality = app.cfg.preset.short_label_for(lang)
+    let codec = app.cfg.codec.display_label()
+    field(mut app, row_box(rc, 0.0), .PickResolution, tr(lang, "Resolução", "Resolution"), res, busy)
+    field(mut app, row_box(rc, 1.0), .PickFps, tr(lang, "Quadros", "Frame rate"), fps, busy)
+    field(mut app, row_box(rc, 2.0), .PickPreset, tr(lang, "Qualidade", "Quality"), quality, busy)
+    field(mut app, row_box(rc, 3.0), .PickCodec, "Codec", codec, busy)
+}
+
+priv fn settings_panels(mut app: StudioApp, left: RectF, right: RectF, busy: bool) needs { WinSys } {
+    let lang = app.cfg.language
+    panel(left, COL_SURFACE, COL_LINE)
+    heading(left, ICON_OPTIONS, tr(lang, "Gravação", "Recording"))
+    let countdown = app.cfg.countdown_secs > 0u32
+    let overlay = app.cfg.show_overlay_pill
+    let hide = app.cfg.exclude_from_capture
+    let tray = app.cfg.close_to_tray
+    toggle(mut app, .ChkCountdown, row_box(left, 0.0), tr(lang, "Contagem de 3 s", "3-second countdown"), countdown, busy)
+    toggle(mut app, .ChkOverlay, row_box(left, 1.0), tr(lang, "Indicador na tela", "On-screen timer"), overlay, false)
+    toggle(mut app, .ToggleExcludeSelf, row_box(left, 2.0), tr(lang, "Ocultar BloodRec na captura", "Hide BloodRec in capture"), hide, false)
+    toggle(mut app, .ChkCloseToTray, row_box(left, 3.0), tr(lang, "Ao fechar, ir para a bandeja", "Close to tray"), tray, false)
+
+    panel(right, COL_SURFACE, COL_LINE)
+    heading(right, ICON_VIDEO, tr(lang, "Formato", "Format"))
+    if app.cfg.codec == .H264 {
+        let safe = app.cfg.crash_safe_fmp4
+        toggle(mut app, .ToggleFmp4Badge, box(right.x + right.w - 111.0, right.y + 11.0, 91.0, 36.0), "fMP4", safe, busy)
+    }
+    let mode = app.cfg.rate_control.short_label()
+    let bitrate = "${app.cfg.audio_bitrate_kbps} kbps"
+    let sys = "${app.cfg.sys_gain_percent}%"
+    let mic = "${app.cfg.mic_gain_percent}%"
+    let sys_disabled = busy || !app.cfg.capture_system_audio
+    let mic_disabled = busy || !app.cfg.capture_mic
+    field(mut app, row_box(right, 0.0), .PickRateControl, tr(lang, "Taxa de vídeo", "Rate control"), mode, busy)
+    field(mut app, row_box(right, 1.0), .PickAudioBitrate, tr(lang, "Taxa de áudio", "Audio bitrate"), bitrate, busy)
+    field(mut app, row_box(right, 2.0), .PickSysGain, tr(lang, "Sistema", "System"), sys, sys_disabled)
+    field(mut app, row_box(right, 3.0), .PickMicGain, tr(lang, "Microfone", "Microphone"), mic, mic_disabled)
+}
+
+// A single static pulse between the timer and record button, idle only.
+priv fn pulse(x: f32, y: f32, w: f32) needs { WinSys } {
+    if w < 140.0 { return }
+    let mid = x + w * 0.5
+    let tail = w * 0.5 - 42.0
+    for i in 0u64..24u64 {
+        let t = i.to_f64().to_f32() / 24.0
+        let len = tail / 24.0
+        WinSys.d2d_fill_rect(RT_MAIN, x + t * tail, y - 0.5, len + 0.3, 1.0, COL_CRIMSON, t * 0.52)
+        WinSys.d2d_fill_rect(RT_MAIN, x + w - t * tail - len, y - 0.5, len + 0.3, 1.0, COL_CRIMSON, t * 0.52)
+    }
+    let dx: [f32; 10] = [-42.0, -30.0, -24.0, -17.0, -10.0, -1.0, 7.0, 15.0, 22.0, 42.0]
+    let dy: [f32; 10] = [0.0, 0.0, -5.0, 0.0, 0.0, -24.0, 17.0, -6.0, 0.0, 0.0]
+    for i in 1u64..10u64 {
+        let x1 = mid + dx[i]
+        let y1 = y + dy[i]
+        WinSys.d2d_line(RT_MAIN, mid + dx[i - 1u64], y + dy[i - 1u64], x1, y1, COL_CRIMSON, 0.84, 1.5)
+        WinSys.d2d_circle(RT_MAIN, x1, y1, 0.75, COL_CRIMSON, 0.84)
+    }
+}
+
+priv fn record_bar(mut app: StudioApp, rc: RectF, st: RecStatsC) needs { WinSys } {
+    let lang = app.cfg.language
+    let counting = app.countdown_ticks > 0
+    let idle = st.state == STATE_IDLE
+    let paused = st.state == STATE_PAUSED
+    let rolling = st.state == STATE_RECORDING
+    let stopping = st.state == STATE_STOPPING
+    let cy = rc.y + rc.h * 0.5
+    let r = rc.x + rc.w - 24.0
+    let x = rc.x + 24.0
+    panel(rc, COL_STAGE, 0x3F252Du32)
+    let seconds = (app.countdown_ticks + 9) / 10
+    let time = if counting { "00:00:0$seconds" } else if idle { "00:00:00" } else { format_duration(st.elapsed_ms.to_f64() / 1000.0) }
+    let state = if counting { tr(lang, "Contagem", "Countdown") }
+        else if paused { tr(lang, "Em pausa", "Paused") }
+        else if rolling { tr(lang, "Gravando", "Recording") }
+        else if stopping { tr(lang, "Finalizando", "Finishing") }
+        else if !idle { tr(lang, "Iniciando", "Starting") }
+        else { tr(lang, "Pronto", "Ready") }
+    let dot = if rolling { COL_CRIMSON } else if counting || !idle { COL_AMBER } else { COL_MUTED }
+    WinSys.d2d_circle(RT_MAIN, x + 6.0, cy - 24.0, 4.0, dot, 1.0)
+    draw_text(RT_MAIN, TF_SMALL_MED, x + 18.0, cy - 36.0, 215.0, 24.0, COL_TEXT_SEC, 1.0, state)
+    draw_text(RT_MAIN, TF_TIMER, x - 2.0, cy - 14.0, 235.0, 54.0, if paused { COL_AMBER } else { COL_WHITE }, 1.0, time)
+
+    let bw: f32 = 164.0
+    let bx = r - bw
+    if idle && !counting && !(preview_visible(app) && !preview_fits(app.win_h)) {
+        pulse(x + 202.0, cy, bx - x - 216.0)
+    }
+    if paused || rolling {
+        let p = box(bx - 62.0, cy - 25.0, 50.0, 50.0)
+        let over = interactive(mut app, .BtnPause, p, false)
+        WinSys.d2d_fill_rr(RT_MAIN, p.x, p.y, p.w, p.h, 12.0, if over { COL_BORDER_HOVER } else { COL_BORDER }, 1.0)
+        icon(if paused { ICON_PLAY } else { ICON_PAUSE }, p.x + 25.0, cy, if paused { COL_AMBER } else { COL_TEXT })
+    }
+    let over = interactive(mut app, .BtnRecord, box(bx, cy - 25.0, bw, 50.0), stopping)
+    let fill = if counting { COL_AMBER } else if stopping { COL_MUTED } else if over { COL_CRIMSON_HOVER } else { COL_RECORD }
+    WinSys.d2d_fill_rr(RT_MAIN, bx, cy - 25.0, bw, 50.0, 12.0, fill, 1.0)
+    let ink = if counting || stopping { COL_INK } else { COL_WHITE }
+    let title = if counting { tr(lang, "Cancelar", "Cancel") } else if idle { tr(lang, "Gravar", "Record") }
+        else if stopping { tr(lang, "Salvando", "Saving") } else { tr(lang, "Parar", "Stop") }
+    if stopping {
+        draw_text(RT_MAIN, TF_BTN_PRIMARY, bx, cy - 25.0, bw, 50.0, ink, 1.0, title)
+    } else {
+        if counting {
+            WinSys.d2d_line(RT_MAIN, bx + 17.0, cy - 5.0, bx + 27.0, cy + 5.0, ink, 1.0, 2.0)
+            WinSys.d2d_line(RT_MAIN, bx + 17.0, cy + 5.0, bx + 27.0, cy - 5.0, ink, 1.0, 2.0)
+        } else if idle {
+            WinSys.d2d_circle(RT_MAIN, bx + 24.0, cy, 7.0, ink, 1.0)
+        } else {
+            WinSys.d2d_fill_rr(RT_MAIN, bx + 17.0, cy - 7.0, 14.0, 14.0, 3.0, ink, 1.0)
+        }
+        draw_text(RT_MAIN, TF_BTN_PRIMARY, bx + 35.0, cy - 25.0, 78.0, 50.0, ink, 1.0, title)
+        WinSys.d2d_fill_rr(RT_MAIN, r - 44.0, cy - 12.0, 30.0, 24.0, 6.0, COL_INK, 0.23)
+        draw_text(RT_MAIN, TF_SMALL_CENTER, r - 44.0, cy - 12.0, 30.0, 24.0, ink, 1.0, "F9")
+    }
+}
+
+priv fn preview_fits(h: f32) -> bool {
+    h >= 600.0
+}
+
+priv fn preview_visible(app: StudioApp) -> bool {
+    app.cfg.show_preview && (preview_fits(app.win_h) || app.inline_preview)
+}
+
+priv fn preview(mut app: StudioApp, rc: RectF, busy: bool) needs { WinSys } {
+    let lang = app.cfg.language
+    panel(rc, COL_PREVIEW_BG, COL_LINE)
+    let cy = rc.y + rc.h * 0.5
+    let window = app.cfg.source_kind == .Window
+    let counting = app.countdown_ticks > 0
+    let ok = draw_preview_native(rc.x + 6.0, rc.y + 6.0, rc.w - 12.0, rc.h - 12.0, app.cfg.monitor_index, if window { 1 } else { 0 }, app.cfg.window_title_hint, app.force_preview_refresh)
+    app.force_preview_refresh = false
+    if counting || busy {
+        WinSys.d2d_fill_rr(RT_MAIN, rc.x, rc.y, rc.w, rc.h, 16.0, COL_PREVIEW_BG, 0.76)
+    }
+    if counting {
+        let seconds = (app.countdown_ticks + 9) / 10
+        draw_text(RT_MAIN, TF_COUNTDOWN, rc.x, cy - 32.0, rc.w, 64.0, COL_WHITE, 1.0, "$seconds")
+    } else if busy || !ok {
+        let message = if busy { tr(lang, "Prévia pausada", "Preview paused") }
+            else if window { tr(lang, "Janela indisponível", "Window unavailable") }
+            else { tr(lang, "Prévia indisponível", "Preview unavailable") }
+        if busy && rc.w > 152.0 { WinSys.d2d_fill_rr(RT_MAIN, rc.x + (rc.w - 144.0) * 0.5, cy - 32.0, 144.0, 64.0, 12.0, COL_BG, 0.9) }
+        icon(if busy { ICON_PAUSE } else { ICON_PREVIEW }, rc.x + rc.w * 0.5, cy - 14.0, COL_MUTED)
+        draw_text(RT_MAIN, TF_SMALL_CENTER, rc.x + 4.0, cy + 1.0, rc.w - 8.0, 26.0, COL_MUTED, 1.0, message)
+    }
+}
+
+priv fn footer(mut app: StudioApp, x: f32, y: f32, w: f32, st: RecStatsC, busy: bool) needs { WinSys } {
+    let lang = app.cfg.language
+    let right = x + w
+    let free = app.free_gb
+    if free is .Some(gb) {
+        let space = tr(lang, "${format_fixed1(gb)} GB livres", "${format_fixed1(gb)} GB free")
+        draw_text(RT_MAIN, TF_SMALL_RIGHT, right - 136.0, y, 136.0, 36.0, if gb < 1.0 { COL_CRIMSON } else if gb < 5.0 { COL_AMBER } else { COL_MUTED }, 1.0, space)
+    }
+    let r = right - 152.0
+    let info = app.compress_active || !app.last_error.is_empty() || !app.last_saved_msg.is_empty() || st.state != STATE_IDLE
+    let path = compact_folder(app.cfg.output_dir)
+    let path_w = if info { 38.0 } else { std.num.min(w - 240.0, 42.0 + measure_text_w(TF_BODY, 1200.0, 36.0, path)) }
+    let hover = interactive(mut app, .BtnFolderTop, box(x, y, path_w, 36.0), false)
+    let col = if hover { COL_ACCENT } else { COL_TEXT_SEC }
+    icon(ICON_FOLDER, x + 12.0, y + 18.0, col)
+    if !info { draw_text(RT_MAIN, TF_BODY, x + 30.0, y, path_w - 34.0, 36.0, col, 1.0, path) }
+    if !busy {
+        tool(mut app, .BtnChangeFolder, box(x + path_w, y, 38.0, 36.0), "", "", false)
+    }
+    let start = if busy { x + 40.0 } else { x + 86.0 }
+    if app.compress_active {
+        let progress = std.num.clamp(app.compress_progress, 0.0, 1.0)
+        let pct = (progress * 100.0 + 0.5).to_i32()
+        WinSys.d2d_fill_rr(RT_MAIN, start, y + 15.0, 96.0, 6.0, 3.0, COL_CTRL, 1.0)
+        if progress > 0.02 { WinSys.d2d_fill_rr(RT_MAIN, start, y + 15.0, 96.0 * progress, 6.0, 3.0, COL_ACCENT, 1.0) }
+        draw_text(RT_MAIN, TF_SMALL, start + 108.0, y, r - start - 196.0, 36.0, COL_TEXT_SEC, 1.0, "AV1  $pct%  ·  ${app.compress_src_name}")
+        tool(mut app, .BtnCancelCompress, box(r - 80.0, y, 80.0, 36.0), "", tr(lang, "Cancelar", "Cancel"), true)
+    } else if !app.last_error.is_empty() {
+        draw_text(RT_MAIN, TF_SMALL, start, y, r - start, 36.0, COL_CRIMSON, 1.0, app.last_error)
+    } else if st.state != STATE_IDLE {
+        let dropped = if st.frames_dropped > 0u64 { "  ·  ${st.frames_dropped} drop" } else { "" }
+        let stats = "${format_bytes(st.file_bytes)}  ·  ${format_fixed1(st.actual_fps)} FPS  ·  ${format_fixed1(st.avg_bitrate_kbps / 1000.0)} Mbps$dropped"
+        draw_text(RT_MAIN, TF_SMALL, start, y, r - start, 36.0, COL_TEXT_SEC, 1.0, stats)
+    } else if !app.last_saved_msg.is_empty() {
+        let last = !app.last_saved_path.is_empty()
+        let video = app.last_saved_path.ends_with(".mp4") && !app.last_saved_path.ends_with("_av1.mp4")
+        let actions: f32 = if video { 124.0 } else if last { 70.0 } else { 0.0 }
+        draw_text(RT_MAIN, TF_SMALL, start, y, r - start - actions, 36.0, COL_EMERALD, 1.0, app.last_saved_msg)
+        if video { tool(mut app, .BtnCompressLast, box(r - 120.0, y, 50.0, 36.0), "", "AV1", false) }
+        if last { tool(mut app, .BtnOpenLastFile, box(r - 64.0, y, 64.0, 36.0), "", tr(lang, "Abrir", "Open"), true) }
+    }
+}
+
+priv fn tooltip(app: StudioApp) needs { WinSys } {
+    if app.tick < app.hover_tick + 5u64 || app.popup.is_some() { return }
+    let .Some(id) = app.hover else { return }
+    let lang = app.cfg.language
+    let msg = match id {
+        .BtnScreenshot => tr(lang, "Captura de tela · F12", "Screenshot · F12"),
+        .BtnFullscreen => tr(lang, "Tela cheia · F11", "Full screen · F11"),
+        .BtnToggleLang => tr(lang, "English", "Português"),
+        .BtnFolderTop => app.cfg.output_dir.clone(),
+        .BtnChangeFolder => tr(lang, "Alterar pasta", "Change folder"),
+        .BtnPause => tr(lang, "Pausar ou retomar · F10", "Pause or resume · F10"),
+        .BtnCompressTop => if app.compress_active { tr(lang, "Cancelar compactação", "Cancel compression") } else { tr(lang, "Compactar vídeo em AV1", "Compress video to AV1") },
+        .BtnCompressLast => tr(lang, "Compactar em AV1", "Compress to AV1"),
+        .PickRateControl => app.cfg.estimate_summary_for(lang),
+        .ToggleFmp4Badge => tr(lang, "MP4 fragmentado", "Fragmented MP4"),
+        .PickSource => if app.cfg.source_kind == .Window { app.cfg.window_title_hint.clone() } else { "" },
+        _ => "",
+    }
+    if msg.is_empty() { return }
+    let rc = find_hitbox(app.hitboxes.view_of(), id)
+    let w = std.num.min(app.win_w - 24.0, 24.0 + measure_text_w(TF_SMALL_CENTER, 1600.0, 32.0, msg))
+    let x = std.num.clamp(rc.x + (rc.w - w) * 0.5, 12.0, app.win_w - 12.0 - w)
+    let y = if rc.y + rc.h + 46.0 > app.win_h { rc.y - 38.0 } else { rc.y + rc.h + 6.0 }
+    WinSys.d2d_fill_rr(RT_MAIN, x, y, w, 32.0, 8.0, COL_TEXT, 1.0)
+    draw_text(RT_MAIN, TF_SMALL_CENTER, x + 8.0, y, w - 16.0, 32.0, COL_BG, 1.0, msg)
+}
+
+priv struct StudioLayout {
+    bar: RectF
+    stage: Option<RectF> = .None
+    left: RectF
+    right: RectF
+    width: f32
+}
+
+priv fn studio_layout(width: f32, height: f32, show: bool) -> StudioLayout {
+    // Keep both panels accessible even if a wide window has little height.
+    let gap: f32 = 14.0
+    let top: f32 = 64.0
+    let body = height - top - 58.0
+    let min_panel: f32 = 238.0
+    let split = show && width >= 1000.0 && body >= 2.0 * min_panel + gap
+    let w = std.num.min(width - 40.0, if split { 1520.0 } else { 920.0 })
+    let x = (width - w) * 0.5
+    if split {
+        let side: f32 = 366.0
+        let lw = w - gap - side
+        let ph = body - 112.0 - gap
+        let ch = std.num.min(286.0, (body - gap) * 0.5)
+        let sy = top + (body - 2.0 * ch - gap) * 0.5
+        return StudioLayout {
+            width: w,
+            bar: box(x, top + ph + gap, lw, 112.0),
+            stage: .Some(box(x, top, lw, ph)),
+            left: box(x + lw + gap, sy, side, ch),
+            right: box(x + lw + gap, sy + ch + gap, side, ch),
+        }
+    }
+
+    let stacked = show && preview_fits(height)
+    let available = if stacked { min_panel + 98.0 } else { body - gap }
+    let ch = std.num.clamp(available - 120.0, min_panel, 278.0)
+    let bh = std.num.min(124.0, available - ch)
+    let extra = body - ch - bh - gap
+    let by = top + if stacked { extra } else { extra * 0.5 }
+    let cw = (w - gap) * 0.5
+    let stage: Option<RectF> = if stacked {
+        .Some(box(x, top, w, extra - gap))
+    } else if show {
+        // Small work area or manually resized after enabling preview.
+        .Some(box(x + 244.0, by + 8.0, w - 504.0, bh - 16.0))
+    } else {
+        .None
+    }
+    StudioLayout {
+        width: w,
+        bar: box(x, by, w, bh),
+        stage: stage,
+        left: box(x, by + bh + gap, cw, ch),
+        right: box(x + cw + gap, by + bh + gap, cw, ch),
+    }
+}
+
+test "studio keeps both panels inside the window across preview breakpoints" {
+    let widths: [f32; 6] = [680.0, 800.0, 999.0, 1000.0, 1100.0, 1920.0]
+    let heights: [f32; 8] = [472.0, 514.0, 599.0, 600.0, 611.0, 612.0, 720.0, 1080.0]
+    for width in widths {
+        for height in heights {
+            let modes: [bool; 2] = [false, true]
+            for show in modes {
+                let layout = studio_layout(width, height, show)
+                let a = layout.left
+                let b = layout.right
+                assert a.w >= 313.0 && b.w >= 313.0
+                assert a.h >= 238.0 && b.h >= 238.0
+                assert a.x + a.w < b.x || a.y + a.h < b.y
+                assert b.x + b.w <= width && b.y + b.h <= height - 58.0
+                assert layout.bar.h >= 98.0 && layout.bar.y + layout.bar.h <= height - 58.0
+                assert layout.stage.is_some() == show
+                if layout.stage is .Some(p) {
+                    assert p.w > 0.0 && p.h > 0.0
+                    assert p.x + p.w <= a.x || p.y + p.h <= a.y
+                }
+            }
+        }
+    }
+}
+
+priv fn paint_main(mut app: StudioApp) needs { WinSys } {
+    if WinSys.d2d_begin(RT_MAIN) == 0 { return }
+    WinSys.d2d_clear(RT_MAIN, COL_BG, 1.0)
+    app.hitboxes.clear()
+    let st = get_rec_snapshot()
+    let busy = st.state != STATE_IDLE || app.countdown_ticks > 0
+    let layout = studio_layout(app.win_w, app.win_h, preview_visible(app))
+    toolbar(mut app, layout.bar.x, layout.width)
+    record_bar(mut app, layout.bar, st)
+    if layout.stage is .Some(rc) { preview(mut app, rc, busy) }
+    if app.settings {
+        settings_panels(mut app, layout.left, layout.right, busy)
+    } else {
+        capture_panel(mut app, layout.left, busy, st)
+        video_panel(mut app, layout.right, busy)
+    }
+    let fy = app.win_h - 47.0
+    footer(mut app, layout.bar.x, fy, layout.width, st, busy)
+    tooltip(app)
+    WinSys.d2d_end(RT_MAIN)
+}
+
+
+priv fn paint_popup(app: StudioApp) needs { WinSys } {
+    let .Some(pop) = app.popup else { return }
+    if WinSys.d2d_begin(RT_POPUP) == 0 { return }
+
+    WinSys.d2d_clear(RT_POPUP, COL_POPUP_BG, 1.0)
+    for i in 0u64..pop.items.len() {
+        let item = pop.items[i]
+        let y = POPUP_PAD_Y + i.to_f64().to_f32() * POPUP_ITEM_H
+        if pop.hover == i.to_i32() {
+            WinSys.d2d_fill_rr(RT_POPUP, 6.0, y + 1.0, pop.width_dip - 12.0, POPUP_ITEM_H - 2.0, 5.0, COL_POPUP_HOVER, 1.0)
+        }
+        if item.selected {
+            WinSys.d2d_circle(RT_POPUP, 16.0, y + POPUP_ITEM_H * 0.5, 3.0, COL_ACCENT, 1.0)
+        }
+        let has_sub = !item.subtitle.is_empty()
+        let sub_w = if has_sub { measure_text_w(TF_SMALL_RIGHT, 500.0, POPUP_ITEM_H, item.subtitle) + 4.0 } else { 0.0 }
+        let lw_raw = pop.width_dip - 44.0 - sub_w
+        let lw = if lw_raw < 60.0 { 60.0 } else { lw_raw }
+        draw_text(
+            RT_POPUP, TF_POPUP_ITEM, 26.0, y, lw, POPUP_ITEM_H,
+            if item.selected { COL_ACCENT } else { COL_TEXT_SEC }, 1.0, item.label,
+        )
+        if has_sub {
+            draw_text(RT_POPUP, TF_SMALL_RIGHT, pop.width_dip - sub_w - 14.0, y, sub_w, POPUP_ITEM_H, COL_MUTED, 1.0, item.subtitle)
+        }
+    }
+
+    WinSys.d2d_end(RT_POPUP)
+}
+
+pub fn run_studio_gui() -> u8 needs { WinSys, std.sys.Env, std.sys.Fs } {
+    if WinSys.ui_init(INIT_WIN_W, INIT_WIN_H) == 0 {
+        return 1u8
+    }
+
+    let cfg = Config.load()
+    WinSys.ui_set_language(cfg.language.code())
+    WinSys.ui_set_exclude_from_capture(if cfg.exclude_from_capture { 1 } else { 0 })
+
+    let probe = probe_system()
+    let wins = enumerate_windows()
+    let free_gb = get_free_space_gb(cfg.output_dir)
+    let cw: f32 = INIT_WIN_W
+    let ch: f32 = INIT_WIN_H
+    WinSys.ui_get_client_size(mut cw, mut ch)
+
+    let app = StudioApp {
+        cfg: move cfg,
+        probe: move probe,
+        windows: move wins,
+        hitboxes: Vec.with_capacity<HitBox>(38u64),
+        win_w: cw,
+        win_h: ch,
+        free_gb: free_gb,
+    }
+
+    sync_tray_and_overlay(mut app)
+    paint_main(mut app)
+
+    let ev = UiEventC {}
+    while WinSys.ui_poll_event(mut ev) != 0 {
+        if ev.kind == EV_QUIT {
+            break
+        } else if ev.kind == EV_PAINT {
+            paint_main(mut app)
+        } else if ev.kind == EV_RESIZE {
+            app.win_w = ev.x_dip
+            app.win_h = ev.y_dip
+            app.is_fullscreen = ev.param1 != 0
+            close_popup(mut app)
+            paint_main(mut app)
+        } else if ev.kind == EV_MOUSE_MOVE {
+            let next = hit_test(app.hitboxes.view_of(), ev.x_dip, ev.y_dip)
+            WinSys.ui_set_cursor(if next.is_some() { 1 } else { 0 })
+            let changed = match (app.hover, next) {
+                (.None, .None) => false,
+                (.Some(a), .Some(b)) => a != b,
+                _ => true,
+            }
+            if changed {
+                app.hover_tick = app.tick
+                app.hover = next
+                paint_main(mut app)
+            }
+        } else if ev.kind == EV_MOUSE_LEAVE {
+            if app.hover.is_some() {
+                app.hover = .None
+                WinSys.ui_set_cursor(0)
+                paint_main(mut app)
+            }
+        } else if ev.kind == EV_LBUTTON_DOWN {
+            if hit_test(app.hitboxes.view_of(), ev.x_dip, ev.y_dip) is .Some(id) {
+                handle_widget_click(mut app, id)
+            } else {
+                close_popup(mut app)
+            }
+        } else if ev.kind == EV_KEY_DOWN {
+            if ev.param1 == VK_F11 || (ev.param1 == VK_RETURN && ev.param2 != 0) {
+                close_popup(mut app)
+                WinSys.ui_toggle_fullscreen()
+                app.is_fullscreen = WinSys.ui_is_fullscreen() != 0
+            } else if ev.param1 == VK_ESCAPE {
+                if app.popup.is_some() {
+                    close_popup(mut app)
+                } else if app.countdown_ticks > 0 {
+                    app.countdown_ticks = 0
+                    paint_main(mut app)
+                } else if app.settings {
+                    app.settings = false
+                    paint_main(mut app)
+                } else if app.is_fullscreen {
+                    WinSys.ui_toggle_fullscreen()
+                    app.is_fullscreen = WinSys.ui_is_fullscreen() != 0
+                }
+            }
+        } else if ev.kind == EV_POPUP_PAINT {
+            paint_popup(app)
+        } else if ev.kind == EV_POPUP_MOVE {
+            let need_redraw = false
+            let hand = false
+            let taken = std.mem.take(mut app.popup)
+            if taken is .Some(pop) {
+                let idx: i32 = if ev.y_dip >= POPUP_PAD_Y {
+                    let k = ((ev.y_dip - POPUP_PAD_Y) / POPUP_ITEM_H).to_i32()
+                    if k >= 0 && k.to_u64() < pop.items.len() { k } else { -1 }
+                } else {
+                    -1
+                }
+                hand = idx >= 0
+                if pop.hover != idx {
+                    pop.hover = idx
+                    need_redraw = true
+                }
+                app.popup = .Some(move pop)
+            }
+            WinSys.ui_set_cursor(if hand { 1 } else { 0 })
+            if need_redraw { paint_popup(app) }
+        } else if ev.kind == EV_POPUP_CLICK {
+            let chosen_idx: i32 = if ev.y_dip >= POPUP_PAD_Y {
+                ((ev.y_dip - POPUP_PAD_Y) / POPUP_ITEM_H).to_i32()
+            } else {
+                -1
+            }
+            let taken = std.mem.take(mut app.popup)
+            WinSys.ui_popup_close()
+            if taken is .Some(pop) {
+                if chosen_idx >= 0 && chosen_idx.to_u64() < pop.items.len() {
+                    let target_i = chosen_idx.to_u64()
+                    let ci: u64 = 0
+                    for item in move pop.items {
+                        if ci == target_i {
+                            apply_popup_choice(mut app, move item.choice)
+                            break
+                        }
+                        ci += 1u64
+                    }
+                }
+            }
+        } else if ev.kind == EV_POPUP_CLOSE {
+            close_popup(mut app)
+        } else if ev.kind == EV_REC_UPDATE {
+            handle_rec_state_transition(mut app)
+        } else if ev.kind == EV_TIMER {
+            app.tick += 1u64
+            if app.hover.is_some() && app.tick == app.hover_tick + 5u64 { paint_main(mut app) }
+            let cmp_dirty = if app.compress_active && (app.tick % 2u64) == 0u64 {
+                poll_compress_status(mut app)
+            } else {
+                false
+            }
+            if app.countdown_ticks > 0 {
+                app.countdown_ticks -= 1
+                if app.countdown_ticks == 0 {
+                    start_recording_now(mut app)
+                    sync_tray_and_overlay(mut app)
+                }
+                paint_main(mut app)
+            } else {
+                let cur = WinSys.rec_get_state()
+                if cur != app.last_rec_state {
+                    handle_rec_state_transition(mut app)
+                } else if cur != STATE_IDLE {
+                    if (app.tick % 2u64) == 0u64 {
+                        sync_tray_and_overlay(mut app)
+                        paint_main(mut app)
+                    }
+                } else {
+                    // Refresh live preview periodically when visible in wide/preview layout (~2.5 FPS, foreground only)
+                    let prev_visible = preview_visible(app)
+                    if cmp_dirty || (prev_visible && (app.tick % 4u64) == 0u64) {
+                        paint_main(mut app)
+                    }
+                    app.disk_tick += 1u64
+                    if app.disk_tick >= 100u64 {
+                        app.disk_tick = 0u64
+                        app.free_gb = get_free_space_gb(app.cfg.output_dir)
+                    }
+                }
+            }
+        } else if ev.kind == EV_HOTKEY {
+            if ev.param1 == HK_RECORD {
+                toggle_record(mut app)
+            } else if ev.param1 == HK_PAUSE {
+                toggle_pause(mut app)
+            } else if ev.param1 == HK_SCREENSHOT {
+                trigger_screenshot(mut app)
+            }
+        } else if ev.kind == EV_TRAY_CMD {
+            if ev.param1 == TRAY_RECORD {
+                toggle_record(mut app)
+            } else if ev.param1 == TRAY_PAUSE {
+                toggle_pause(mut app)
+            } else if ev.param1 == TRAY_SCREENSHOT {
+                trigger_screenshot(mut app)
+            } else if ev.param1 == TRAY_SHOW {
+                WinSys.ui_show_main(1)
+            } else if ev.param1 == TRAY_FOLDER {
+                open_folder_native(app.cfg.output_dir)
+            } else if ev.param1 == TRAY_EXIT {
+                app.force_exit = true
+                WinSys.ui_destroy_main()
+            }
+        } else if ev.kind == EV_CLOSE {
+            if app.cfg.close_to_tray && !app.force_exit {
+                WinSys.ui_show_main(0)
+            } else {
+                WinSys.ui_destroy_main()
+            }
+        }
+    }
+
+    WinSys.ui_shutdown()
+    0u8
+}

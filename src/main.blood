@@ -1,0 +1,306 @@
+namespace bloodrec
+
+@derive(std.Json)
+priv struct CliRecordReport {
+    recording: bool
+    paused: bool
+    elapsed_secs: f64
+    frames_encoded: u64
+    frames_dropped: u64
+    actual_fps: f64
+    file_bytes: u64
+    avg_bitrate_kbps: f64
+    encoder_desc: str
+    used_fmp4: bool
+    output_path: str
+    ram_mb: f64
+    cpu_percent: f64
+    last_error: Option<str>
+}
+
+priv fn resolve_cli_lang(args: [str]) -> UiLanguage needs { std.sys.Env, std.sys.Fs } {
+    if arg_value(args, "--lang") is .Some(l) {
+        return language_from_str(l)
+    }
+    Config.load().language
+}
+
+priv fn print_help(lang: UiLanguage) needs { WinSys } {
+    let msg = match lang {
+        .Pt => """
+BloodRec - Gravador de tela ultraleve para Windows 11 (AMD AMF / DXGI / WGC / WASAPI)
+
+Uso:
+  BloodRec.exe                       Abre a interface gráfica Studio
+  BloodRec.exe --lang pt|en          Define o idioma da saída CLI (padrão: config.json)
+  BloodRec.exe --probe               Mostra GPU, monitores, encoders HW e dispositivos de áudio (JSON)
+  BloodRec.exe --windows             Lista janelas visíveis elegíveis para captura (JSON)
+  BloodRec.exe --last-log            Exibe o log de diagnóstico da última sessão de gravação
+  BloodRec.exe --compress video.mp4  Compacta um vídeo existente para AV1 10-bit (SVT-AV1)
+      --crf 18..50 (padrão 38)
+      --speed 4..10 (padrão 7)
+  BloodRec.exe --screenshot [--out caminho.png]  Captura a tela em PNG instantaneamente
+  BloodRec.exe --record-seconds N [opções]
+      --codec hevc|h264
+      --rc qvbr|cqp|vbr
+      --preset ultra|economic|balanced|high
+      --res native|1440p|1080p|900p|720p
+      --fps 30|60|120
+      --source monitor|window
+      --window "Título"
+      --no-audio
+      --standard-mp4
+      --pause-at S
+      --out caminho.mp4
+""",
+        .En => """
+BloodRec - Ultra-lightweight screen recorder for Windows 11 (AMD AMF / DXGI / WGC / WASAPI)
+
+Usage:
+  BloodRec.exe                       Opens the Studio GUI
+  BloodRec.exe --lang pt|en          Sets CLI output language (default: config.json)
+  BloodRec.exe --probe               Shows GPU, monitors, HW encoders, and audio devices (JSON)
+  BloodRec.exe --windows             Lists visible windows eligible for capture (JSON)
+  BloodRec.exe --last-log            Shows diagnostic log from the last recording session
+  BloodRec.exe --compress video.mp4  Compresses an existing video to AV1 10-bit (SVT-AV1)
+      --crf 18..50 (default 38)
+      --speed 4..10 (default 7)
+  BloodRec.exe --screenshot [--out path.png]  Captures the screen to PNG instantly
+  BloodRec.exe --record-seconds N [options]
+      --codec hevc|h264
+      --rc qvbr|cqp|vbr
+      --preset ultra|economic|balanced|high
+      --res native|1440p|1080p|900p|720p
+      --fps 30|60|120
+      --source monitor|window
+      --window "Title"
+      --no-audio
+      --standard-mp4
+      --pause-at S
+      --out path.mp4
+""",
+    }
+    write_out_str(msg)
+}
+
+priv fn run_cli_record(args: [str], sec_str: str) -> u8 needs { WinSys, std.sys.Env, std.sys.Fs } {
+    let raw_secs = (try std.num.parse_f64(sec_str)).unwrap_or(4.0)
+    let seconds = if raw_secs < 0.5 { 0.5 } else if raw_secs > 600.0 { 600.0 } else { raw_secs }
+
+    let cfg = Config.load()
+    if arg_value(args, "--codec") is .Some(c) {
+        cfg.codec = codec_from_str(c)
+    }
+    if arg_value(args, "--rc") is .Some(rc) {
+        cfg.rate_control = rate_control_from_str(rc)
+    }
+    if arg_value(args, "--preset") is .Some(p) {
+        cfg.preset = preset_from_str(p)
+    }
+    if arg_value(args, "--res") is .Some(r) {
+        cfg.resolution = res_from_str(r)
+    }
+    if arg_value(args, "--fps") is .Some(f) {
+        let tf = f.trim()
+        cfg.fps = if tf == "30" { 30u32 } else if tf == "120" { 120u32 } else { 60u32 }
+    }
+    if arg_value(args, "--source") is .Some(src) {
+        cfg.source_kind = source_from_str(src)
+    }
+    if arg_value(args, "--window") is .Some(win) {
+        cfg.source_kind = .Window
+        cfg.window_title_hint = win
+    }
+    if has_flag(args, "--no-audio") {
+        cfg.capture_system_audio = false
+        cfg.capture_mic = false
+    }
+    if has_flag(args, "--standard-mp4") {
+        cfg.crash_safe_fmp4 = false
+    }
+
+    let out_path = if arg_value(args, "--out") is .Some(o) {
+        o
+    } else {
+        make_output_filename(cfg.output_dir, cfg.codec)
+    }
+
+    let ncfg = cfg.to_native()
+    let out_b = std.bytes.of_str(out_path)
+    let win_b = std.bytes.of_str(cfg.window_title_hint)
+    let sys_s = cfg.system_audio_device_id.clone() ?? ""
+    let mic_s = cfg.mic_device_id.clone() ?? ""
+    let sys_b = std.bytes.of_str(sys_s)
+    let mic_b = std.bytes.of_str(mic_s)
+
+    if WinSys.rec_start(ncfg, out_b.view_of(), win_b.view_of(), sys_b.view_of(), mic_b.view_of()) == 0 {
+        let e = get_rec_error_str()
+        write_err_str("ERROR: $e\n")
+        return 1u8
+    }
+
+    let waited_ms: u32 = 0
+    while WinSys.rec_get_state() == STATE_STARTING && waited_ms < 8000u32 {
+        WinSys.sleep_ms(10u32)
+        waited_ms += 10u32
+    }
+
+    if WinSys.rec_get_state() == STATE_IDLE {
+        let e = get_rec_error_str()
+        write_err_str("ERROR: $e\n")
+        return 1u8
+    }
+
+    let total_ms = (seconds * 1000.0).to_u32()
+    if arg_value(args, "--pause-at") is .Some(ps) {
+        let p_sec = (try std.num.parse_f64(ps)).unwrap_or(1.0)
+        let first_s = if p_sec < 0.1 { 0.1 } else if p_sec > seconds { seconds } else { p_sec }
+        let first_ms = (first_s * 1000.0).to_u32()
+        WinSys.sleep_ms(first_ms)
+        WinSys.rec_set_paused(1)
+        WinSys.sleep_ms(800u32)
+        WinSys.rec_set_paused(0)
+        let rem_ms = if total_ms > first_ms { total_ms - first_ms } else { 200u32 }
+        WinSys.sleep_ms(rem_ms)
+    } else {
+        WinSys.sleep_ms(total_ms)
+    }
+
+    let _ = WinSys.rec_stop_async()
+    let _ = WinSys.rec_wait_idle(10000u32)
+
+    let st = get_rec_snapshot()
+    let err_s = get_rec_error_str()
+    let enc_s = get_rec_encoder_str()
+    let path_s = get_rec_output_path_str()
+
+    let rep = CliRecordReport {
+        recording: st.state != STATE_IDLE,
+        paused: st.state == STATE_PAUSED,
+        elapsed_secs: st.elapsed_ms.to_f64() / 1000.0,
+        frames_encoded: st.frames_encoded,
+        frames_dropped: st.frames_dropped,
+        actual_fps: st.actual_fps,
+        file_bytes: st.file_bytes,
+        avg_bitrate_kbps: st.avg_bitrate_kbps,
+        encoder_desc: enc_s,
+        used_fmp4: st.used_fmp4 != 0,
+        output_path: path_s,
+        ram_mb: st.ram_mb,
+        cpu_percent: st.cpu_percent,
+        last_error: if err_s.is_empty() { .None } else { .Some(err_s.clone()) },
+    }
+    let raw = std.json.encode<CliRecordReport>(rep)
+    let pretty = (try std.json.format_pretty(raw)).unwrap_or(move raw)
+    write_out_str("$pretty\n")
+
+    if !err_s.is_empty() && st.frames_encoded == 0u64 {
+        return 1u8
+    }
+    0u8
+}
+
+priv fn run_cli_compress(args: [str], in_path: str, lang: UiLanguage) -> u8 needs { WinSys } {
+    let crf_s = arg_value(args, "--crf") ?? "38"
+    let spd_s = arg_value(args, "--speed") ?? "7"
+    let crf_opt: Option<i32> = try std.num.parse_i32(crf_s)
+    let spd_opt: Option<i32> = try std.num.parse_i32(spd_s)
+    let crf = crf_opt ?? 38
+    let spd = spd_opt ?? 7
+
+    if !compress_start_native(in_path, crf, spd) {
+        let err_msg = match lang {
+            .Pt => "ERROR: Não foi possível iniciar compactação AV1.\n",
+            .En => "ERROR: Could not start AV1 compression.\n",
+        }
+        write_err_str(err_msg)
+        return 1u8
+    }
+
+    let snap = get_compress_snapshot()
+    while snap.state == CMP_RUNNING {
+        WinSys.sleep_ms(120u32)
+        snap = get_compress_snapshot()
+    }
+
+    if snap.state == CMP_DONE {
+        let saved_pct = if snap.in_bytes > 0u64 && snap.out_bytes < snap.in_bytes {
+            ((snap.in_bytes - snap.out_bytes).to_f64() * 100.0) / snap.in_bytes.to_f64()
+        } else {
+            0.0
+        }
+        write_out_str("AV1 OK: ${format_bytes(snap.in_bytes)} -> ${format_bytes(snap.out_bytes)} (-${format_fixed1(saved_pct)}%)\n")
+        write_out_str("OUT: ${snap.out_path}\n")
+        return 0u8
+    }
+    write_err_str("ERROR: ${snap.err_msg}\n")
+    1u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, WinSys } {
+        let args = std.os.args()
+        if args.len() > 0u64 {
+            let _ = WinSys.attach_console()
+            let cli_lang = resolve_cli_lang(args.view_of())
+            if has_flag(args.view_of(), "--help") || has_flag(args.view_of(), "-h") {
+                print_help(cli_lang)
+                return 0u8
+            }
+            if has_flag(args.view_of(), "--probe") {
+                let raw = probe_system_raw_json()
+                let pretty = (try std.json.format_pretty(raw)).unwrap_or(move raw)
+                write_out_str("$pretty\n")
+                return 0u8
+            }
+            if has_flag(args.view_of(), "--windows") {
+                let buf = Vec.filled<u8>(65536u64, 0u8)
+                let n = WinSys.list_windows_json(mut buf)
+                let clamped = std.num.min(n, buf.len())
+                let raw = std.text.from_utf8_slice(buf.view_of()[0..clamped]) ?? "[]"
+                let pretty = (try std.json.format_pretty(raw)).unwrap_or(move raw)
+                write_out_str("$pretty\n")
+                return 0u8
+            }
+            if has_flag(args.view_of(), "--last-log") {
+                let log_path = "${config_dir_path()}\\logs\\last_session.log"
+                let txt: Option<str> = try std.sys.Fs.read_text(log_path)
+                if txt is .Some(content) {
+                    write_out_str(content)
+                    return 0u8
+                }
+                let empty_msg = match cli_lang {
+                    .Pt => "Nenhum log de sessão encontrado em $log_path\n",
+                    .En => "No session log found at $log_path\n",
+                }
+                write_out_str(empty_msg)
+                return 0u8
+            }
+            if has_flag(args.view_of(), "--screenshot") {
+                let cfg = Config.load()
+                let out_p = if arg_value(args.view_of(), "--out") is .Some(o) {
+                    o
+                } else {
+                    make_screenshot_filename(cfg.output_dir)
+                }
+                if take_screenshot_native(cfg.monitor_index, out_p) {
+                    write_out_str("$out_p\n")
+                    return 0u8
+                }
+                let sc_err = match cli_lang {
+                    .Pt => "ERROR: Falha ao salvar captura PNG\n",
+                    .En => "ERROR: Failed to save PNG screenshot\n",
+                }
+                write_err_str(sc_err)
+                return 1u8
+            }
+            if arg_value(args.view_of(), "--compress") is .Some(in_p) {
+                return run_cli_compress(args.view_of(), in_p, cli_lang)
+            }
+            if arg_value(args.view_of(), "--record-seconds") is .Some(sec_str) {
+                return run_cli_record(args.view_of(), sec_str)
+            }
+        }
+        run_studio_gui()
+    }
+}

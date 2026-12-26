@@ -1,0 +1,531 @@
+namespace bloodrec
+
+@derive(Copy, Eq)
+pub enum UiLanguage {
+    Pt,
+    En,
+}
+
+pub fn UiLanguage.code(lang: UiLanguage) -> i32 {
+    match lang {
+        .Pt => 0,
+        .En => 1,
+    }
+}
+
+pub fn UiLanguage.key_name(lang: UiLanguage) -> str {
+    match lang {
+        .Pt => "pt",
+        .En => "en",
+    }
+}
+
+pub fn UiLanguage.short_label(lang: UiLanguage) -> str {
+    match lang {
+        .Pt => "PT",
+        .En => "EN",
+    }
+}
+
+pub fn language_from_str(s: str) -> UiLanguage {
+    let lo = to_lower_ascii(s.trim())
+    if lo == "en" || lo == "en-us" || lo == "english" || lo == "eng" {
+        .En
+    } else {
+        .Pt
+    }
+}
+
+@derive(Copy, Eq)
+pub enum VideoCodec {
+    Hevc,
+    H264,
+}
+
+pub fn VideoCodec.short_label(c: VideoCodec) -> str {
+    match c {
+        .Hevc => "HEVC",
+        .H264 => "H.264",
+    }
+}
+
+pub fn VideoCodec.display_label(c: VideoCodec) -> str {
+    match c {
+        .Hevc => "H.265 / HEVC",
+        .H264 => "H.264 / AVC",
+    }
+}
+
+pub fn VideoCodec.cli_name(c: VideoCodec) -> str {
+    match c {
+        .Hevc => "hevc",
+        .H264 => "h264",
+    }
+}
+
+pub fn VideoCodec.code(c: VideoCodec) -> i32 {
+    match c {
+        .Hevc => 0,
+        .H264 => 1,
+    }
+}
+
+pub fn codec_from_str(s: str) -> VideoCodec {
+    let lo = to_lower_ascii(s.trim())
+    if lo == "h264" || lo == "avc" { .H264 } else { .Hevc }
+}
+
+@derive(Copy, Eq)
+pub enum RateControlMode {
+    Vbr,
+    Qvbr,
+    Cqp,
+}
+
+pub fn RateControlMode.short_label(rc: RateControlMode) -> str {
+    match rc {
+        .Vbr => "VBR",
+        .Qvbr => "QVBR",
+        .Cqp => "CQP",
+    }
+}
+
+pub fn RateControlMode.key_name(rc: RateControlMode) -> str {
+    match rc {
+        .Vbr => "Vbr",
+        .Qvbr => "Qvbr",
+        .Cqp => "Cqp",
+    }
+}
+
+pub fn RateControlMode.code(rc: RateControlMode) -> i32 {
+    match rc {
+        .Vbr => 0,
+        .Qvbr => 1,
+        .Cqp => 2,
+    }
+}
+
+pub fn rate_control_from_str(s: str) -> RateControlMode {
+    let lo = to_lower_ascii(s.trim())
+    if lo == "cqp" {
+        .Cqp
+    } else if lo == "vbr" || lo == "vbr-peak" {
+        .Vbr
+    } else {
+        .Qvbr
+    }
+}
+
+@derive(Copy, Eq)
+pub enum QualityPreset {
+    UltraCompact,
+    Economic,
+    Balanced,
+    High,
+}
+
+pub fn QualityPreset.short_label_for(p: QualityPreset, lang: UiLanguage) -> str {
+    match lang {
+        .Pt => match p {
+            .UltraCompact => "Ultra compacto",
+            .Economic => "Econômico",
+            .Balanced => "Balanceado",
+            .High => "Alta qualidade",
+        },
+        .En => match p {
+            .UltraCompact => "Ultra compact",
+            .Economic => "Economic",
+            .Balanced => "Balanced",
+            .High => "High quality",
+        },
+    }
+}
+
+pub fn QualityPreset.short_label(p: QualityPreset) -> str {
+    p.short_label_for(.Pt)
+}
+
+pub fn QualityPreset.key_name(p: QualityPreset) -> str {
+    match p {
+        .UltraCompact => "UltraCompact",
+        .Economic => "Economic",
+        .Balanced => "Balanced",
+        .High => "High",
+    }
+}
+
+pub fn preset_from_str(s: str) -> QualityPreset {
+    let lo = to_lower_ascii(s.trim())
+    if lo == "ultracompact" || lo == "ultra" {
+        .UltraCompact
+    } else if lo == "balanced" || lo == "balanceado" {
+        .Balanced
+    } else if lo == "high" || lo == "alta" {
+        .High
+    } else {
+        .Economic
+    }
+}
+
+@derive(Copy, Eq)
+pub enum ResolutionPreset {
+    Native,
+    P1440,
+    P1080,
+    P900,
+    P720,
+}
+
+pub fn ResolutionPreset.dimensions(r: ResolutionPreset) -> (i32, i32) {
+    match r {
+        .Native => (0, 0),
+        .P1440 => (2560, 1440),
+        .P1080 => (1920, 1080),
+        .P900 => (1600, 900),
+        .P720 => (1280, 720),
+    }
+}
+
+pub fn ResolutionPreset.short_label_for(r: ResolutionPreset, lang: UiLanguage) -> str {
+    match r {
+        .Native => match lang { .Pt => "Nativa", .En => "Native" },
+        .P1440 => "1440p",
+        .P1080 => "1080p",
+        .P900 => "900p",
+        .P720 => "720p",
+    }
+}
+
+pub fn ResolutionPreset.short_label(r: ResolutionPreset) -> str {
+    r.short_label_for(.Pt)
+}
+
+pub fn ResolutionPreset.key_name(r: ResolutionPreset) -> str {
+    match r {
+        .Native => "Native",
+        .P1440 => "P1440",
+        .P1080 => "P1080",
+        .P900 => "P900",
+        .P720 => "P720",
+    }
+}
+
+pub fn res_from_str(s: str) -> ResolutionPreset {
+    let lo = to_lower_ascii(s.trim())
+    if lo == "native" || lo == "nativa" || lo == "auto" {
+        .Native
+    } else if lo == "1440p" || lo == "1440" || lo == "p1440" {
+        .P1440
+    } else if lo == "720p" || lo == "720" || lo == "p720" {
+        .P720
+    } else if lo == "900p" || lo == "900" || lo == "p900" {
+        .P900
+    } else {
+        .P1080
+    }
+}
+
+@derive(Copy, Eq)
+pub enum CaptureSourceKind {
+    Monitor,
+    Window,
+}
+
+pub fn CaptureSourceKind.key_name(k: CaptureSourceKind) -> str {
+    match k {
+        .Monitor => "Monitor",
+        .Window => "Window",
+    }
+}
+
+pub fn source_from_str(s: str) -> CaptureSourceKind {
+    let lo = to_lower_ascii(s.trim())
+    if lo == "window" { .Window } else { .Monitor }
+}
+
+@derive(std.Json)
+pub struct ConfigFile {
+    codec: str = "Hevc"
+    rate_control: str = "Qvbr"
+    preset: str = "Economic"
+    resolution: str = "P1080"
+    fps: u32 = 60
+    source_kind: str = "Monitor"
+    monitor_index: u32 = 0
+    window_title_hint: str = "Fortnite"
+    capture_cursor: bool = true
+    capture_system_audio: bool = true
+    system_audio_device_id: Option<str> = .None
+    sys_gain_percent: u32 = 100
+    capture_mic: bool = false
+    mic_device_id: Option<str> = .None
+    mic_gain_percent: u32 = 100
+    audio_bitrate_kbps: u32 = 128
+    output_dir: str = ""
+    crash_safe_fmp4: bool = true
+    show_overlay_pill: bool = true
+    exclude_from_capture: bool = true
+    countdown_secs: u32 = 0
+    show_preview: bool = true
+    minimize_to_tray_on_record: bool = false
+    close_to_tray: bool = true
+    language: str = "pt"
+}
+
+pub struct Config {
+    codec: VideoCodec = .Hevc
+    rate_control: RateControlMode = .Qvbr
+    preset: QualityPreset = .Economic
+    resolution: ResolutionPreset = .P1080
+    fps: u32 = 60
+    source_kind: CaptureSourceKind = .Monitor
+    monitor_index: u32 = 0
+    window_title_hint: str = "Fortnite"
+    capture_cursor: bool = true
+    capture_system_audio: bool = true
+    system_audio_device_id: Option<str> = .None
+    sys_gain_percent: u32 = 100
+    capture_mic: bool = false
+    mic_device_id: Option<str> = .None
+    mic_gain_percent: u32 = 100
+    audio_bitrate_kbps: u32 = 128
+    output_dir: str = "C:\\Videos\\BloodRec"
+    crash_safe_fmp4: bool = true
+    show_overlay_pill: bool = true
+    exclude_from_capture: bool = true
+    countdown_secs: u32 = 0
+    show_preview: bool = true
+    minimize_to_tray_on_record: bool = false
+    close_to_tray: bool = true
+    language: UiLanguage = .Pt
+}
+
+pub fn default_output_dir() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("USERPROFILE") is .Some(prof) {
+        if !prof.is_empty() {
+            return "$prof\\Videos\\BloodRec"
+        }
+    }
+    "C:\\Videos\\BloodRec"
+}
+
+pub fn config_dir_path() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("APPDATA") is .Some(ap) {
+        if !ap.is_empty() {
+            return "$ap\\BloodRec"
+        }
+    }
+    "."
+}
+
+pub fn config_file_path() -> str needs { std.sys.Env } {
+    "${config_dir_path()}\\config.json"
+}
+
+pub fn Config.load() -> Config needs { std.sys.Env, std.sys.Fs } {
+    let fallback_out = default_output_dir()
+    let path = config_file_path()
+    let raw: Option<str> = try std.sys.Fs.read_text(path)
+    // Prefer BloodRec. Import old settings on read, including any custom output
+    // directory. Only Config.save writes to disk, always under the new name.
+    if raw.is_none() {
+        if std.sys.Env.var("APPDATA") is .Some(ap) {
+            if !ap.is_empty() {
+                raw = try std.sys.Fs.read_text("$ap\\FluxRec\\config.json")
+            }
+        }
+    }
+    if raw is .Some(txt) {
+        let parsed: Option<ConfigFile> = try std.json.decode<ConfigFile>(txt)
+        if parsed is .Some(cf) {
+            let fps = if cf.fps == 30u32 || cf.fps == 120u32 { cf.fps } else { 60u32 }
+            let abps = if cf.audio_bitrate_kbps == 96u32 || cf.audio_bitrate_kbps == 192u32 {
+                cf.audio_bitrate_kbps
+            } else {
+                128u32
+            }
+            let sys_g = std.num.clamp(cf.sys_gain_percent, 25u32, 150u32)
+            let mic_g = std.num.clamp(cf.mic_gain_percent, 25u32, 250u32)
+            let cd = if cf.countdown_secs == 3u32 { 3u32 } else { 0u32 }
+            let out_d = if cf.output_dir.trim().is_empty() { fallback_out } else { cf.output_dir }
+            return Config {
+                codec: codec_from_str(cf.codec),
+                rate_control: rate_control_from_str(cf.rate_control),
+                preset: preset_from_str(cf.preset),
+                resolution: res_from_str(cf.resolution),
+                fps: fps,
+                source_kind: source_from_str(cf.source_kind),
+                monitor_index: cf.monitor_index,
+                window_title_hint: cf.window_title_hint,
+                capture_cursor: cf.capture_cursor,
+                capture_system_audio: cf.capture_system_audio,
+                system_audio_device_id: cf.system_audio_device_id,
+                sys_gain_percent: sys_g,
+                capture_mic: cf.capture_mic,
+                mic_device_id: cf.mic_device_id,
+                mic_gain_percent: mic_g,
+                audio_bitrate_kbps: abps,
+                output_dir: out_d,
+                crash_safe_fmp4: cf.crash_safe_fmp4,
+                show_overlay_pill: cf.show_overlay_pill,
+                exclude_from_capture: cf.exclude_from_capture,
+                countdown_secs: cd,
+                show_preview: cf.show_preview,
+                minimize_to_tray_on_record: cf.minimize_to_tray_on_record,
+                close_to_tray: cf.close_to_tray,
+                language: language_from_str(cf.language),
+            }
+        }
+    }
+    Config { output_dir: fallback_out }
+}
+
+pub fn Config.save(c: Config) needs { std.sys.Env, std.sys.Fs } {
+    let dir = config_dir_path()
+    let dir_res = try std.sys.Fs.make_dir_all(dir)
+    if dir_res is .Err(_) { return }
+    let cf = ConfigFile {
+        codec: match c.codec { .Hevc => "Hevc", .H264 => "H264" },
+        rate_control: c.rate_control.key_name(),
+        preset: c.preset.key_name(),
+        resolution: c.resolution.key_name(),
+        fps: c.fps,
+        source_kind: c.source_kind.key_name(),
+        monitor_index: c.monitor_index,
+        window_title_hint: c.window_title_hint.clone(),
+        capture_cursor: c.capture_cursor,
+        capture_system_audio: c.capture_system_audio,
+        system_audio_device_id: c.system_audio_device_id.clone(),
+        sys_gain_percent: c.sys_gain_percent,
+        capture_mic: c.capture_mic,
+        mic_device_id: c.mic_device_id.clone(),
+        mic_gain_percent: c.mic_gain_percent,
+        audio_bitrate_kbps: c.audio_bitrate_kbps,
+        output_dir: c.output_dir.clone(),
+        crash_safe_fmp4: c.crash_safe_fmp4,
+        show_overlay_pill: c.show_overlay_pill,
+        exclude_from_capture: c.exclude_from_capture,
+        countdown_secs: c.countdown_secs,
+        show_preview: c.show_preview,
+        minimize_to_tray_on_record: c.minimize_to_tray_on_record,
+        close_to_tray: c.close_to_tray,
+        language: c.language.key_name(),
+    }
+    let raw_json = std.json.encode<ConfigFile>(cf)
+    let pretty = (try std.json.format_pretty(raw_json)).unwrap_or(move raw_json)
+    let write_res = try std.sys.write_text(config_file_path(), pretty)
+    if write_res is .Err(_) { return }
+}
+
+// Returns (target_bps, peak_bps, cqp_qp) calibrated on AMD RX 580 (Polaris VCE 3.4)
+pub fn Config.video_rate_params(c: Config) -> (i32, i32, i32) {
+    let (base_t, base_p, base_q): (f64, f64, i32) = match c.preset {
+        .UltraCompact => (3500.0, 5500.0, 33i32),
+        .Economic => (6000.0, 9500.0, 29i32),
+        .Balanced => (10000.0, 15000.0, 26i32),
+        .High => (16000.0, 24000.0, 22i32),
+    }
+    let res_f = match c.resolution {
+        .P1440 => 1.55,
+        .Native => 1.0,
+        .P1080 => 1.0,
+        .P900 => 0.72,
+        .P720 => 0.50,
+    }
+    let fps_f = if c.fps <= 30u32 { 0.68 } else if c.fps >= 120u32 { 1.48 } else { 1.0 }
+    let codec_f = match c.codec {
+        .Hevc => 1.0,
+        .H264 => 1.45,
+    }
+    let scale = res_f * fps_f * codec_f
+    let target = (base_t * scale * 1000.0 + 0.5).to_i32()
+    let peak = (base_p * scale * 1000.0 + 0.5).to_i32()
+    let t_clamped = if target < 1000000 { 1000000 } else { target }
+    let p_clamped = if peak < t_clamped + 500000 { t_clamped + 500000 } else { peak }
+    let qp = match c.codec {
+        .Hevc => base_q,
+        .H264 => if base_q > 1 { base_q - 1 } else { 1 },
+    }
+    (t_clamped, p_clamped, qp)
+}
+
+pub fn Config.estimated_mb_per_min(c: Config) -> f64 {
+    let (target_bps, _, _) = c.video_rate_params()
+    let audio_bps: f64 = if c.capture_system_audio || c.capture_mic {
+        (c.audio_bitrate_kbps * 1000u32).to_f64()
+    } else {
+        0.0
+    }
+    let bytes_per_sec = (target_bps.to_f64() + audio_bps) / 8.0
+    (bytes_per_sec * 60.0 * 1.02) / (1024.0 * 1024.0)
+}
+
+pub fn Config.estimated_gb_per_hour(c: Config) -> f64 {
+    (c.estimated_mb_per_min() * 60.0) / 1024.0
+}
+
+pub fn Config.estimate_summary_for(c: Config, lang: UiLanguage) -> str {
+    let (_, _, qp) = c.video_rate_params()
+    let hi = c.estimated_mb_per_min()
+    match c.rate_control {
+        .Vbr => "~${format_fixed0(hi)} MB/min · ${format_fixed1(c.estimated_gb_per_hour())} GB/h",
+        .Qvbr => {
+            let lo = hi * 0.35
+            "~${format_fixed0(lo)}–${format_fixed0(hi)} MB/min · QVBR $qp"
+        },
+        .Cqp => match lang {
+            .Pt => "CQP $qp · sem teto (variável)",
+            .En => "CQP $qp · uncapped (variable)",
+        },
+    }
+}
+
+pub fn Config.estimate_summary(c: Config) -> str {
+    c.estimate_summary_for(.Pt)
+}
+
+pub fn Config.to_native(c: Config) -> RecConfigC {
+    let (w, h) = c.resolution.dimensions()
+    let (tbps, pbps, qp) = c.video_rate_params()
+    RecConfigC {
+        codec: c.codec.code(),
+        width: w,
+        height: h,
+        fps: c.fps.to_i32(),
+        target_bps: tbps,
+        peak_bps: pbps,
+        cqp_qp: qp,
+        rate_control: c.rate_control.code(),
+        source_kind: match c.source_kind { .Monitor => 0, .Window => 1 },
+        monitor_index: c.monitor_index.to_i32(),
+        capture_cursor: if c.capture_cursor { 1 } else { 0 },
+        capture_sys_audio: if c.capture_system_audio { 1 } else { 0 },
+        sys_gain_percent: c.sys_gain_percent.to_i32(),
+        capture_mic: if c.capture_mic { 1 } else { 0 },
+        mic_gain_percent: c.mic_gain_percent.to_i32(),
+        audio_bitrate_kbps: c.audio_bitrate_kbps.to_i32(),
+        crash_safe_fmp4: if c.crash_safe_fmp4 { 1 } else { 0 },
+    }
+}
+
+pub fn make_output_filename(output_dir: str, codec: VideoCodec) -> str needs { WinSys } {
+    let stamp = get_local_timestamp()
+    let tag = codec.cli_name()
+    let base = output_dir.trim()
+    if base.ends_with("\\") || base.ends_with("/") {
+        "${base}BloodRec_${stamp}_${tag}.mp4"
+    } else {
+        "${base}\\BloodRec_${stamp}_${tag}.mp4"
+    }
+}
+
+pub fn make_screenshot_filename(output_dir: str) -> str needs { WinSys } {
+    let stamp = get_local_timestamp()
+    let base = output_dir.trim()
+    if base.ends_with("\\") || base.ends_with("/") {
+        "${base}BloodRec_${stamp}.png"
+    } else {
+        "${base}\\BloodRec_${stamp}.png"
+    }
+}

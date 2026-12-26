@@ -1,0 +1,375 @@
+namespace bloodrec
+
+// Recording states matching bloodrec_win.h
+pub const STATE_IDLE: i32 = 0
+pub const STATE_STARTING: i32 = 1
+pub const STATE_RECORDING: i32 = 2
+pub const STATE_PAUSED: i32 = 3
+pub const STATE_STOPPING: i32 = 4
+
+// AV1 post-compression states
+pub const CMP_IDLE: i32 = 0
+pub const CMP_RUNNING: i32 = 1
+pub const CMP_DONE: i32 = 2
+pub const CMP_ERROR: i32 = 3
+
+// UI event kinds
+pub const EV_NONE: i32 = 0
+pub const EV_PAINT: i32 = 1
+pub const EV_MOUSE_MOVE: i32 = 2
+pub const EV_LBUTTON_DOWN: i32 = 3
+pub const EV_HOTKEY: i32 = 4
+pub const EV_TIMER: i32 = 5
+pub const EV_TRAY_CMD: i32 = 6
+pub const EV_POPUP_PAINT: i32 = 7
+pub const EV_POPUP_MOVE: i32 = 8
+pub const EV_POPUP_CLICK: i32 = 9
+pub const EV_POPUP_CLOSE: i32 = 10
+pub const EV_REC_UPDATE: i32 = 11
+pub const EV_CLOSE: i32 = 12
+pub const EV_QUIT: i32 = 13
+pub const EV_RESIZE: i32 = 14
+pub const EV_MOUSE_LEAVE: i32 = 15
+pub const EV_KEY_DOWN: i32 = 16
+
+// Global Hotkey IDs
+pub const HK_RECORD: i32 = 1
+pub const HK_PAUSE: i32 = 2
+pub const HK_SCREENSHOT: i32 = 3
+
+// Virtual key codes for local window keys
+pub const VK_RETURN: i32 = 0x0D
+pub const VK_ESCAPE: i32 = 0x1B
+pub const VK_F11: i32 = 0x7A
+
+// Tray menu commands
+pub const TRAY_RECORD: i32 = 1
+pub const TRAY_PAUSE: i32 = 2
+pub const TRAY_SHOW: i32 = 3
+pub const TRAY_FOLDER: i32 = 4
+pub const TRAY_EXIT: i32 = 5
+pub const TRAY_SCREENSHOT: i32 = 6
+
+// DirectWrite TextFormat IDs
+pub const TF_BRAND: i32 = 0
+pub const TF_TIMER: i32 = 1
+pub const TF_SECTION: i32 = 2
+pub const TF_BODY: i32 = 3
+pub const TF_BODY_MED: i32 = 4
+pub const TF_BODY_RIGHT: i32 = 5
+pub const TF_SMALL: i32 = 6
+pub const TF_SMALL_MED: i32 = 7
+pub const TF_SMALL_RIGHT: i32 = 8
+pub const TF_SMALL_CENTER: i32 = 9
+pub const TF_BTN_PRIMARY: i32 = 10
+pub const TF_POPUP_ITEM: i32 = 11
+pub const TF_PILL_TEXT: i32 = 12
+pub const TF_COUNTDOWN: i32 = 13
+pub const TF_ICON: i32 = 14
+
+// Render targets
+pub const RT_MAIN: i32 = 0
+pub const RT_POPUP: i32 = 1
+
+@repr(C)
+pub struct RecConfigC {
+    codec: i32
+    width: i32
+    height: i32
+    fps: i32
+    target_bps: i32
+    peak_bps: i32
+    cqp_qp: i32
+    rate_control: i32
+    source_kind: i32
+    monitor_index: i32
+    capture_cursor: i32
+    capture_sys_audio: i32
+    sys_gain_percent: i32
+    capture_mic: i32
+    mic_gain_percent: i32
+    audio_bitrate_kbps: i32
+    crash_safe_fmp4: i32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct CompressStatusC {
+    state: i32 = 0
+    _pad: i32 = 0
+    progress: f32 = 0.0
+    _pad2: f32 = 0.0
+    in_bytes: u64 = 0
+    out_bytes: u64 = 0
+}
+
+@repr(C)
+pub struct RecStatsC {
+    state: i32 = 0
+    used_fmp4: i32 = 0
+    has_error: i32 = 0
+    _pad: i32 = 0
+    elapsed_ms: u64 = 0
+    frames_encoded: u64 = 0
+    frames_dropped: u64 = 0
+    file_bytes: u64 = 0
+    actual_fps: f64 = 0.0
+    avg_bitrate_kbps: f64 = 0.0
+    ram_mb: f64 = 0.0
+    cpu_percent: f64 = 0.0
+    sys_audio_level: f32 = 0.0
+    mic_audio_level: f32 = 0.0
+}
+
+@repr(C)
+@derive(Copy)
+pub struct UiEventC {
+    kind: i32 = 0
+    param1: i32 = 0
+    param2: i32 = 0
+    _pad: i32 = 0
+    x_dip: f32 = 0.0
+    y_dip: f32 = 0.0
+}
+
+pub extern service WinSys {
+    // System & CLI
+    fn attach_console() -> i32 = "fr_attach_console"
+    fn write_stdout(data: [u8]) -> () = "fr_write_stdout"
+    fn write_stderr(data: [u8]) -> () = "fr_write_stderr"
+    fn sleep_ms(ms: u32) -> () = "fr_sleep_ms"
+    fn local_timestamp(mut buf: [u8]) -> u64 = "fr_local_timestamp"
+    fn free_space_gb(path: [u8]) -> f64 = "fr_free_space_gb"
+    fn process_memory_mb() -> f64 = "fr_process_memory_mb"
+    fn probe_json(mut buf: [u8]) -> u64 = "fr_probe_json"
+    fn list_windows_json(mut buf: [u8]) -> u64 = "fr_list_windows_json"
+    fn open_folder(path: [u8]) -> i32 = "fr_open_folder"
+    fn open_file(path: [u8]) -> i32 = "fr_open_file"
+    fn pick_folder(mut buf: [u8]) -> u64 = "fr_pick_folder"
+    fn pick_video_file(initial_dir: [u8], mut buf: [u8]) -> u64 = "fr_pick_video_file"
+    fn take_screenshot_png(monitor_idx: i32, out_path: [u8]) -> i32 = "fr_take_screenshot_png"
+
+    // Async AV1 Post-Compression Engine
+    fn compress_start(in_path: [u8], crf: i32, preset: i32) -> i32 = "fr_compress_start"
+    fn compress_cancel() -> i32 = "fr_compress_cancel"
+    fn compress_get_status_raw(
+        mut out_st: CompressStatusC,
+        mut path_buf: [u8], mut path_len: u64,
+        mut err_buf: [u8], mut err_len: u64,
+    ) -> i32 = "fr_compress_get_status"
+
+    // Async Recorder Engine
+    fn rec_start(cfg: RecConfigC, out_path: [u8], win_hint: [u8], sys_dev: [u8], mic_dev: [u8]) -> i32 = "fr_rec_start"
+    fn rec_stop_async() -> i32 = "fr_rec_stop_async"
+    fn rec_wait_idle(timeout_ms: u32) -> i32 = "fr_rec_wait_idle"
+    fn rec_set_paused(paused: i32) -> () = "fr_rec_set_paused"
+    fn rec_get_state() -> i32 = "fr_rec_get_state"
+    fn rec_get_stats_raw(
+        mut out_stats: RecStatsC,
+        mut err_buf: [u8], mut err_len: u64,
+        mut enc_buf: [u8], mut enc_len: u64,
+        mut path_buf: [u8], mut path_len: u64,
+    ) -> i32 = "fr_rec_get_stats"
+    fn rec_get_error(mut buf: [u8]) -> u64 = "fr_rec_get_error"
+    fn rec_get_encoder(mut buf: [u8]) -> u64 = "fr_rec_get_encoder"
+    fn rec_get_output_path(mut buf: [u8]) -> u64 = "fr_rec_get_output_path"
+
+    // Native Win32 + Direct2D/DirectWrite GUI
+    fn ui_init(width_dip: f32, height_dip: f32) -> i32 = "fr_ui_init"
+    fn ui_shutdown() -> () = "fr_ui_shutdown"
+    fn ui_poll_event(mut ev: UiEventC) -> i32 = "fr_ui_poll_event"
+    fn ui_invalidate(target: i32) -> () = "fr_ui_invalidate"
+    fn ui_set_cursor(hand: i32) -> () = "fr_ui_set_cursor"
+    fn ui_show_main(show_mode: i32) -> () = "fr_ui_show_main"
+    fn ui_destroy_main() -> () = "fr_ui_destroy_main"
+    fn ui_toggle_fullscreen() -> () = "fr_ui_toggle_fullscreen"
+    fn ui_is_fullscreen() -> i32 = "fr_ui_is_fullscreen"
+    fn ui_set_exclude_from_capture(exclude: i32) -> () = "fr_ui_set_exclude_from_capture"
+    fn ui_get_client_size(mut out_w: f32, mut out_h: f32) -> () = "fr_ui_get_client_size"
+    fn ui_set_client_size(width_dip: f32, height_dip: f32) -> () = "fr_ui_set_client_size"
+    fn ui_popup_open(anchor_left: f32, anchor_top: f32, anchor_bottom: f32, w_dip: f32, h_dip: f32) -> () = "fr_ui_popup_open"
+    fn ui_popup_close() -> () = "fr_ui_popup_close"
+    fn ui_update_tray(mode: i32, tip: [u8]) -> () = "fr_ui_update_tray"
+    fn ui_update_overlay(visible: i32, paused: i32, blink_on: i32, label: [u8]) -> () = "fr_ui_update_overlay"
+    fn ui_set_language(is_en: i32) -> () = "fr_ui_set_language"
+    fn rec_set_language(is_en: i32) -> () = "fr_rec_set_language"
+
+    // Direct2D drawing commands
+    fn d2d_begin(target: i32) -> i32 = "fr_d2d_begin"
+    fn d2d_end(target: i32) -> () = "fr_d2d_end"
+    fn d2d_clear(target: i32, hex_rgb: u32, alpha: f32) -> () = "fr_d2d_clear"
+    fn d2d_fill_rect(target: i32, x: f32, y: f32, w: f32, h: f32, hex_rgb: u32, alpha: f32) -> () = "fr_d2d_fill_rect"
+    fn d2d_fill_rr(target: i32, x: f32, y: f32, w: f32, h: f32, rad: f32, hex_rgb: u32, alpha: f32) -> () = "fr_d2d_fill_rr"
+    fn d2d_stroke_rr(target: i32, x: f32, y: f32, w: f32, h: f32, rad: f32, hex_rgb: u32, alpha: f32, stroke_w: f32) -> () = "fr_d2d_stroke_rr"
+    fn d2d_line(target: i32, x0: f32, y0: f32, x1: f32, y1: f32, hex_rgb: u32, alpha: f32, stroke_w: f32) -> () = "fr_d2d_line"
+    fn d2d_circle(target: i32, cx: f32, cy: f32, rad: f32, hex_rgb: u32, alpha: f32) -> () = "fr_d2d_circle"
+    fn d2d_circle_stroke(target: i32, cx: f32, cy: f32, rad: f32, hex_rgb: u32, alpha: f32, stroke_w: f32) -> () = "fr_d2d_circle_stroke"
+    fn d2d_text(target: i32, tf_id: i32, x: f32, y: f32, w: f32, h: f32, hex_rgb: u32, alpha: f32, utf8: [u8]) -> () = "fr_d2d_text"
+    fn d2d_measure_text(tf_id: i32, max_w: f32, max_h: f32, utf8: [u8]) -> f32 = "fr_d2d_measure_text"
+    fn d2d_draw_preview(target: i32, x: f32, y: f32, w: f32, h: f32, monitor_idx: i32, source_kind: i32, win_hint: [u8], force_refresh: i32) -> i32 = "fr_d2d_draw_preview"
+}
+
+// ---- Idiomatic Blood wrappers ----
+
+pub fn write_out_str(s: str) needs { WinSys } {
+    let b = std.bytes.of_str(s)
+    WinSys.write_stdout(b.view_of())
+}
+
+pub fn write_err_str(s: str) needs { WinSys } {
+    let b = std.bytes.of_str(s)
+    WinSys.write_stderr(b.view_of())
+}
+
+pub fn get_local_timestamp() -> str needs { WinSys } {
+    let buf = Vec.filled<u8>(64u64, 0u8)
+    let n = WinSys.local_timestamp(mut buf)
+    let clamped = std.num.min(n, buf.len())
+    std.text.from_utf8_slice(buf.view_of()[0..clamped]) ?? "2026-01-01_00-00-00"
+}
+
+pub fn get_free_space_gb(path: str) -> Option<f64> needs { WinSys } {
+    let b = std.bytes.of_str(path)
+    let gb = WinSys.free_space_gb(b.view_of())
+    if gb < 0.0 { .None } else { .Some(gb) }
+}
+
+pub fn open_folder_native(path: str) needs { WinSys } {
+    let b = std.bytes.of_str(path)
+    let _ = WinSys.open_folder(b.view_of())
+}
+
+pub fn open_file_native(path: str) needs { WinSys } {
+    let b = std.bytes.of_str(path)
+    let _ = WinSys.open_file(b.view_of())
+}
+
+pub fn pick_folder_native() -> Option<str> needs { WinSys } {
+    let buf = Vec.filled<u8>(1024u64, 0u8)
+    let n = WinSys.pick_folder(mut buf)
+    if n == 0u64 { return .None }
+    let clamped = std.num.min(n, buf.len())
+    let s = std.text.from_utf8_slice(buf.view_of()[0..clamped]) ?? ""
+    if s.is_empty() { .None } else { .Some(s) }
+}
+
+pub fn pick_video_file_native(initial_dir: str) -> Option<str> needs { WinSys } {
+    let dir_b = std.bytes.of_str(initial_dir)
+    let buf = Vec.filled<u8>(1024u64, 0u8)
+    let n = WinSys.pick_video_file(dir_b.view_of(), mut buf)
+    if n == 0u64 { return .None }
+    let clamped = std.num.min(n, buf.len())
+    let s = std.text.from_utf8_slice(buf.view_of()[0..clamped]) ?? ""
+    if s.is_empty() { .None } else { .Some(s) }
+}
+
+pub struct CompressSnapshot {
+    state: i32 = 0
+    progress: f32 = 0.0
+    in_bytes: u64 = 0
+    out_bytes: u64 = 0
+    out_path: str = ""
+    err_msg: str = ""
+}
+
+pub fn compress_start_native(path: str, crf: i32, preset: i32) -> bool needs { WinSys } {
+    let b = std.bytes.of_str(path)
+    WinSys.compress_start(b.view_of(), crf, preset) != 0
+}
+
+pub fn get_compress_snapshot() -> CompressSnapshot needs { WinSys } {
+    let st = CompressStatusC {}
+    let pbuf = Vec.filled<u8>(1024u64, 0u8)
+    let ebuf = Vec.filled<u8>(512u64, 0u8)
+    let plen: u64 = 0
+    let elen: u64 = 0
+    let _ = WinSys.compress_get_status_raw(mut st, mut pbuf, mut plen, mut ebuf, mut elen)
+    let pc = std.num.min(plen, pbuf.len())
+    let ec = std.num.min(elen, ebuf.len())
+    CompressSnapshot {
+        state: st.state,
+        progress: st.progress,
+        in_bytes: st.in_bytes,
+        out_bytes: st.out_bytes,
+        out_path: std.text.from_utf8_slice(pbuf.view_of()[0..pc]) ?? "",
+        err_msg: std.text.from_utf8_slice(ebuf.view_of()[0..ec]) ?? "",
+    }
+}
+
+pub fn take_screenshot_native(monitor_idx: u32, path: str) -> bool needs { WinSys } {
+    let b = std.bytes.of_str(path)
+    WinSys.take_screenshot_png(monitor_idx.to_i32(), b.view_of()) != 0
+}
+
+pub fn get_rec_error_str() -> str needs { WinSys } {
+    let buf = Vec.filled<u8>(512u64, 0u8)
+    let n = WinSys.rec_get_error(mut buf)
+    if n == 0u64 { return "" }
+    let clamped = std.num.min(n, buf.len())
+    std.text.from_utf8_slice(buf.view_of()[0..clamped]) ?? ""
+}
+
+pub fn get_rec_encoder_str() -> str needs { WinSys } {
+    let buf = Vec.filled<u8>(128u64, 0u8)
+    let n = WinSys.rec_get_encoder(mut buf)
+    if n == 0u64 { return "" }
+    let clamped = std.num.min(n, buf.len())
+    std.text.from_utf8_slice(buf.view_of()[0..clamped]) ?? ""
+}
+
+pub fn get_rec_output_path_str() -> str needs { WinSys } {
+    let buf = Vec.filled<u8>(1024u64, 0u8)
+    let n = WinSys.rec_get_output_path(mut buf)
+    if n == 0u64 { return "" }
+    let clamped = std.num.min(n, buf.len())
+    std.text.from_utf8_slice(buf.view_of()[0..clamped]) ?? ""
+}
+
+pub fn get_rec_snapshot() -> RecStatsC needs { WinSys } {
+    let st = RecStatsC {}
+    let ebuf = Vec.filled<u8>(4u64, 0u8)
+    let cbuf = Vec.filled<u8>(4u64, 0u8)
+    let pbuf = Vec.filled<u8>(4u64, 0u8)
+    let elen: u64 = 0
+    let clen: u64 = 0
+    let plen: u64 = 0
+    let _ = WinSys.rec_get_stats_raw(mut st, mut ebuf, mut elen, mut cbuf, mut clen, mut pbuf, mut plen)
+    st
+}
+
+pub fn draw_text(target: i32, tf_id: i32, x: f32, y: f32, w: f32, h: f32, hex_rgb: u32, alpha: f32, s: str) needs { WinSys } {
+    let b = std.bytes.of_str(s)
+    WinSys.d2d_text(target, tf_id, x, y, w, h, hex_rgb, alpha, b.view_of())
+}
+
+pub fn measure_text_w(tf_id: i32, max_w: f32, max_h: f32, s: str) -> f32 needs { WinSys } {
+    let b = std.bytes.of_str(s)
+    WinSys.d2d_measure_text(tf_id, max_w, max_h, b.view_of())
+}
+
+pub fn draw_preview_native(x: f32, y: f32, w: f32, h: f32, monitor_idx: u32, source_kind: i32, win_hint: str, force: bool) -> bool needs { WinSys } {
+    let b = std.bytes.of_str(win_hint)
+    WinSys.d2d_draw_preview(RT_MAIN, x, y, w, h, monitor_idx.to_i32(), source_kind, b.view_of(), if force { 1 } else { 0 }) != 0
+}
+
+pub fn update_tray(mode: i32, tip: str) needs { WinSys } {
+    let b = std.bytes.of_str(tip)
+    WinSys.ui_update_tray(mode, b.view_of())
+}
+
+@derive(Copy)
+pub struct OverlayOpts {
+    visible: bool
+    paused: bool
+    blink_on: bool
+}
+
+pub fn update_overlay(opts: OverlayOpts, label: str) needs { WinSys } {
+    let b = std.bytes.of_str(label)
+    WinSys.ui_update_overlay(
+        if opts.visible { 1 } else { 0 },
+        if opts.paused { 1 } else { 0 },
+        if opts.blink_on { 1 } else { 0 },
+        b.view_of(),
+    )
+}

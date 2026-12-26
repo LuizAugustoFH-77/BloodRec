@@ -1,0 +1,121 @@
+namespace bloodrec
+
+priv fn pad2(n: u64) -> str {
+    if n < 10u64 { "0$n" } else { "$n" }
+}
+
+pub fn format_duration(secs: f64) -> str {
+    let clamped = if secs < 0.0 { 0.0 } else { secs }
+    let total = clamped.to_u64()
+    let h = total / 3600u64
+    let m = (total % 3600u64) / 60u64
+    let s = total % 60u64
+    "${pad2(h)}:${pad2(m)}:${pad2(s)}"
+}
+
+pub fn format_fixed0(val: f64) -> str {
+    let v = if val < 0.0 { 0.0 } else { val }
+    let rounded = (v + 0.5).to_u64()
+    "$rounded"
+}
+
+pub fn format_fixed1(val: f64) -> str {
+    let v = if val < 0.0 { 0.0 } else { val }
+    let tenths = (v * 10.0 + 0.5).to_u64()
+    let whole = tenths / 10u64
+    let frac = tenths % 10u64
+    "$whole.$frac"
+}
+
+pub fn format_fixed2(val: f64) -> str {
+    let v = if val < 0.0 { 0.0 } else { val }
+    let hundredths = (v * 100.0 + 0.5).to_u64()
+    let whole = hundredths / 100u64
+    let frac = hundredths % 100u64
+    "$whole.${pad2(frac)}"
+}
+
+pub fn format_bytes(bytes: u64) -> str {
+    let b = bytes.to_f64()
+    let gb = 1024.0 * 1024.0 * 1024.0
+    let mb = 1024.0 * 1024.0
+    let kb = 1024.0
+    if b >= gb {
+        "${format_fixed2(b / gb)} GB"
+    } else if b >= mb {
+        "${format_fixed1(b / mb)} MB"
+    } else if b >= kb {
+        "${format_fixed0(b / kb)} KB"
+    } else {
+        "$bytes B"
+    }
+}
+
+pub fn compact_folder(path: str) -> str {
+    let norm = path.replace("/", "\\")
+    let raw_parts = norm.split("\\")
+    let parts: Vec<str> = []
+    for p in raw_parts {
+        let t = p.trim()
+        if !t.is_empty() {
+            parts.push(t)
+        }
+    }
+    let n = parts.len()
+    if n > 2u64 {
+        let p1 = parts[n - 2u64]
+        let p2 = parts[n - 1u64]
+        "…\\$p1\\$p2"
+    } else {
+        norm
+    }
+}
+
+pub fn file_basename(path: str) -> str {
+    let norm = path.replace("/", "\\")
+    let raw_parts = norm.split("\\")
+    let last = norm.clone()
+    for p in raw_parts {
+        if !p.is_empty() {
+            last = p.clone()
+        }
+    }
+    last
+}
+
+pub fn to_lower_ascii(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0u64..s.len() {
+        let ch = s.byte(i)
+        if ch >= 65u8 && ch <= 90u8 {
+            out.push_byte(ch + 32u8)
+        } else {
+            out.push_byte(ch)
+        }
+    }
+    out.to_str() ?? s.clone()
+}
+
+pub fn str_contains_ci(hay: str, needle: str) -> bool {
+    let hl = to_lower_ascii(hay)
+    let nl = to_lower_ascii(needle)
+    hl.contains(nl)
+}
+
+pub fn arg_value(args: [str], flag: str) -> Option<str> {
+    let n = args.len()
+    if n < 2u64 { return .None }
+    for i in 0u64..(n - 1u64) {
+        if args[i] == flag {
+            return .Some(args[i + 1u64].clone())
+        }
+    }
+    .None
+}
+
+pub fn has_flag(args: [str], flag: str) -> bool {
+    for a in args {
+        if a == flag { return true }
+    }
+    false
+}

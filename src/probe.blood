@@ -1,0 +1,80 @@
+namespace bloodrec
+
+@derive(std.Json)
+pub struct MonitorInfo {
+    index: u32 = 0
+    adapter_name: str = ""
+    device_name: str = "\\\\.\\DISPLAY1"
+    width: u32 = 1920
+    height: u32 = 1080
+    left: i32 = 0
+    top: i32 = 0
+}
+
+@derive(std.Json)
+pub struct AudioDeviceInfo {
+    id: str = ""
+    name: str = ""
+    is_capture: bool = false
+}
+
+@derive(std.Json)
+pub struct WindowCandidate {
+    title: str = ""
+    width: i32 = 0
+    height: i32 = 0
+    is_fortnite: bool = false
+}
+
+@derive(std.Json)
+pub struct SystemProbe {
+    gpu_name: str = "GPU Desconhecida"
+    monitors: Vec<MonitorInfo> = []
+    has_amf: bool = false
+    has_hevc_hw: bool = false
+    has_h264_hw: bool = false
+    hevc_encoder: str = ""
+    h264_encoder: str = ""
+    render_devices: Vec<AudioDeviceInfo> = []
+    capture_devices: Vec<AudioDeviceInfo> = []
+}
+
+pub fn probe_system_raw_json() -> str needs { WinSys } {
+    let buf = Vec.filled<u8>(65536u64, 0u8)
+    let n = WinSys.probe_json(mut buf)
+    if n == 0u64 { return "{}" }
+    let clamped = std.num.min(n, buf.len())
+    std.text.from_utf8_slice(buf.view_of()[0..clamped]) ?? "{}"
+}
+
+pub fn probe_system() -> SystemProbe needs { WinSys } {
+    let raw = probe_system_raw_json()
+    (try std.json.decode<SystemProbe>(raw)).unwrap_or(SystemProbe {})
+}
+
+pub fn enumerate_windows() -> Vec<WindowCandidate> needs { WinSys } {
+    let buf = Vec.filled<u8>(65536u64, 0u8)
+    let n = WinSys.list_windows_json(mut buf)
+    if n == 0u64 { return [] }
+    let clamped = std.num.min(n, buf.len())
+    let raw = std.text.from_utf8_slice(buf.view_of()[0..clamped]) ?? "[]"
+    (try std.json.decode<Vec<WindowCandidate>>(raw)).unwrap_or([])
+}
+
+pub fn device_display_name_for(list: [AudioDeviceInfo], target_id: Option<str>, lang: UiLanguage) -> str {
+    if target_id is .Some(id) {
+        for d in list {
+            if d.id == id {
+                return d.name.clone()
+            }
+        }
+    }
+    match lang {
+        .Pt => "Padrão",
+        .En => "Default",
+    }
+}
+
+pub fn device_display_name(list: [AudioDeviceInfo], target_id: Option<str>) -> str {
+    device_display_name_for(list, target_id, .Pt)
+}
