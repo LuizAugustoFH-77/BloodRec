@@ -1,6 +1,6 @@
 # BloodRec
 
-**[Download for Windows 11 x64](https://github.com/LuizAugustoFH-77/BloodRec/releases/latest/download/BloodRec.exe)** · [Release notes and checksums](https://github.com/LuizAugustoFH-77/BloodRec/releases/latest) · [Guia em português](docs/GUIA.pt-BR.md)
+**[Download for Windows x64](https://github.com/LuizAugustoFH-77/BloodRec/releases/latest/download/BloodRec.exe)** · [Release notes and checksums](https://github.com/LuizAugustoFH-77/BloodRec/releases/latest) · [Guia em português](docs/GUIA.pt-BR.md)
 
 Record a monitor or a single window, mix system audio with your microphone, and save an MP4. BloodRec runs from one executable. The interface and recording controls are written in [Blood](https://github.com/anomalyco/blood), with a C11 layer for Windows APIs.
 
@@ -16,7 +16,8 @@ Record a monitor or a single window, mix system audio with your microphone, and 
 
 ## Requirements
 
-- Windows 11 x64 and a Direct3D 11-compatible GPU.
+- Windows x64 with Media Foundation and a Direct3D 11-compatible GPU. Build 19041 or later is recommended for cursor control and excluding the recorder from capture.
+- If Windows reports a missing `VCRUNTIME140.dll`, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vc14/vc_redist.x64.exe).
 - An available AMD AMF encoder or compatible Media Foundation H.264 encoder. Codec and encoder availability depend on the system and drivers.
 - For optional AV1 compression, `ffmpeg` and `ffprobe` on `PATH`. Use an FFmpeg build with `libsvtav1`.
 
@@ -104,7 +105,7 @@ The script compiles Windows resources, initializes the MSVC environment, runs `b
 
 - If AMF initialization fails, Media Foundation attempts H.264 even when you selected HEVC. Encoder support and rate-control behavior vary by hardware and driver.
 - For H.264 with AMF, BloodRec can request fragmented MP4. If that sink is unavailable, it may use regular MP4. HEVC uses regular MP4. An interrupted recording is not guaranteed to be recoverable.
-- Recording suspends preview updates. Automatic refresh normally requires the foreground window. Window capture availability depends on Windows and the target window.
+- Recording suspends preview updates. Automatic refresh normally requires the foreground window. Window capture depends on Windows and the target window. A system capture border may remain visible.
 - AV1 compression is a separate post-recording step and requires the optional FFmpeg tools described above.
 
 For implementation details, see [architecture](docs/ARCHITECTURE.md). For contribution guidance, see [CONTRIBUTING.md](CONTRIBUTING.md).

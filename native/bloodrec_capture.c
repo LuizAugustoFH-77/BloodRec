@@ -667,7 +667,7 @@ static BOOL CALLBACK enum_windows_cb(HWND hwnd, LPARAM lp) {
     DWORD pid = 0;
     GetWindowThreadProcessId(hwnd, &pid);
     if (pid == GetCurrentProcessId()) return TRUE; // Never list/capture ourselves!
-    // Skip Windows 11 DWM cloaked/background UWP windows (e.g. TextInputHost / Settings suspended)
+    // Skip DWM-cloaked background windows (e.g. TextInputHost / Settings suspended)
     DWORD cloaked = 0;
     if (SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked != 0) {
         return TRUE;
@@ -1458,7 +1458,7 @@ struct FrIDirect3DDxgiInterfaceAccess { const FrIDirect3DDxgiInterfaceAccessVtbl
 static const GUID FR_IID_IDirect3DDxgiInterfaceAccess =
     { 0xA9B3D012, 0x3DF2, 0x4EE3, { 0xB8, 0xD1, 0x86, 0x95, 0xF4, 0x57, 0xD3, 0xC1 } };
 
-// IGraphicsCaptureSession3 (Windows 11 SetIsBorderRequired)
+// Optional IGraphicsCaptureSession3 border control
 typedef struct FrIGraphicsCaptureSession3 FrIGraphicsCaptureSession3;
 typedef struct {
     HRESULT (__stdcall *QueryInterface)(FrIGraphicsCaptureSession3*, REFIID, void**);
@@ -1615,7 +1615,7 @@ static int wgc_init(WgcState* w, HWND hwnd, ID3D11Device* d3d_dev, int capture_c
         return 0;
     }
 
-    // Disable yellow border on Windows 11 & set cursor capture
+    // Request borderless capture and configure the cursor when supported.
     FrIGraphicsCaptureSession3* s3 = NULL;
     if (SUCCEEDED(IUnknown_QueryInterface((IUnknown*)w->session, &FR_IID_IGraphicsCaptureSession3, (void**)&s3)) && s3) {
         s3->lpVtbl->put_IsBorderRequired(s3, 0);

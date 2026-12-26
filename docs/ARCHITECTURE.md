@@ -10,6 +10,8 @@ The layout adjusts to the available window size. With preview enabled at 1000 ×
 
 The preview uses a reusable GDI bitmap displayed through Direct2D. During idle, refreshes are normally limited to when the application is foreground, with a forced refresh also possible. Refreshes stop whenever recording is not idle. The UI displays a paused state during recording. The preview fits the source aspect ratio and can report an unavailable window or source.
 
+At startup, DirectWrite checks the installed font families. Segoe UI, Consolas and Segoe MDL2 Assets provide fallbacks for the interface, timer and icons respectively. Window capture uses [CreateForWindow](https://learn.microsoft.com/en-us/windows/win32/api/windows.graphics.capture.interop/nf-windows-graphics-capture-interop-igraphicscaptureiteminterop-createforwindow) from build 18362. Build 19041 adds [cursor control](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.graphicscapturesession.iscursorcaptureenabled) and [window exclusion](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowdisplayaffinity). Border and cursor settings are queried independently, so missing optional capture interfaces do not prevent recording.
+
 ## Recording pipeline
 
 The native capture layer uses DXGI Desktop Duplication for monitor capture or Windows Graphics Capture for a window, D3D11 video processing for conversion to NV12, and AMD AMF for HEVC or H.264 encoding. NV12 textures are pooled, with AMF surface-release callbacks tracking when slots can be reused. Cursor capture uses a separate GDI-compatible texture when needed.

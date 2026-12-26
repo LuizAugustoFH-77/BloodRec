@@ -120,6 +120,15 @@ typedef struct FrIDWriteTextFormat FrIDWriteTextFormat;
 typedef struct FrIDWriteTextLayout FrIDWriteTextLayout;
 typedef struct FrIDWriteInlineObject FrIDWriteInlineObject;
 typedef struct FrIDWriteFactory FrIDWriteFactory;
+typedef struct FrIDWriteFontCollection FrIDWriteFontCollection;
+
+typedef struct {
+    void* _m0_1[2];
+    ULONG (__stdcall *Release)(FrIDWriteFontCollection*);
+    void* _m3_4[2];
+    HRESULT (__stdcall *FindFamilyName)(FrIDWriteFontCollection*, const WCHAR*, UINT32*, BOOL*); // 5
+} FrIDWriteFontCollectionVtbl;
+struct FrIDWriteFontCollection { const FrIDWriteFontCollectionVtbl* lpVtbl; };
 
 typedef struct {
     UINT32 granularity;
@@ -167,7 +176,8 @@ typedef struct {
     HRESULT (__stdcall *QueryInterface)(FrIDWriteFactory*, REFIID, void**);
     ULONG (__stdcall *AddRef)(FrIDWriteFactory*);
     ULONG (__stdcall *Release)(FrIDWriteFactory*);
-    void* _m3_14[12];
+    HRESULT (__stdcall *GetSystemFontCollection)(FrIDWriteFactory*, FrIDWriteFontCollection**, BOOL); // 3
+    void* _m4_14[11];
     HRESULT (__stdcall *CreateTextFormat)(
         FrIDWriteFactory*, const WCHAR*, void*, UINT32, UINT32, UINT32, FLOAT, const WCHAR*, FrIDWriteTextFormat**); // 15
     void* _m16_17[2];
@@ -370,6 +380,16 @@ static HICON make_tray_icon(uint8_t r_ch, uint8_t g_ch, uint8_t b_ch) {
     if (color_bmp) DeleteObject(color_bmp);
     if (mask_bmp) DeleteObject(mask_bmp);
     return ico;
+}
+
+// CreateTextFormat can succeed for a missing family and substitute a font
+// without our private-use glyphs. Resolve each family explicitly at startup.
+static const WCHAR* prefer_font(FrIDWriteFontCollection* fonts, const WCHAR* name, const WCHAR* fallback) {
+    UINT32 index;
+    BOOL exists = FALSE;
+    if (fonts && SUCCEEDED(fonts->lpVtbl->FindFamilyName(fonts, name, &index, &exists)) && exists)
+        return name;
+    return fallback;
 }
 
 static FrIDWriteTextFormat* make_tf(const wchar_t* family, float size, UINT32 weight, UINT32 align, int trim) {
@@ -743,9 +763,14 @@ int32_t fr_ui_init(float width_dip, float height_dip) {
     if (g_ui.ov_bmp) g_ui.ov_old = SelectObject(g_ui.ov_dc, g_ui.ov_bmp);
     ReleaseDC(NULL, sdc);
 
-    const wchar_t* ui_f = L"Segoe UI Variable";
-    const wchar_t* mo_f = L"Cascadia Mono";
-    g_ui.tf[FR_TF_ICON]         = make_tf(L"Segoe Fluent Icons", 17.0f, 400, 2, 0);
+    FrIDWriteFontCollection* fonts = NULL;
+    if (FAILED(g_ui.dw->lpVtbl->GetSystemFontCollection(g_ui.dw, &fonts, FALSE))) fonts = NULL;
+    const WCHAR* ui_f = prefer_font(fonts, L"Segoe UI Variable", L"Segoe UI");
+    const WCHAR* mo_f = prefer_font(fonts, L"Cascadia Mono", L"Consolas");
+    const WCHAR* icon_f = prefer_font(fonts, L"Segoe Fluent Icons", L"Segoe MDL2 Assets");
+    if (fonts) fonts->lpVtbl->Release(fonts);
+
+    g_ui.tf[FR_TF_ICON]         = make_tf(icon_f, 17.0f, 400, 2, 0);
     g_ui.tf[FR_TF_BRAND]        = make_tf(ui_f, 20.0f, 700, 0, 0);
     g_ui.tf[FR_TF_TIMER]        = make_tf(mo_f, 40.0f, 500, 0, 0);
     g_ui.tf[FR_TF_SECTION]      = make_tf(ui_f, 16.0f, 600, 0, 0);

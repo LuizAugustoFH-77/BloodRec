@@ -804,7 +804,7 @@ priv fn handle_widget_click(mut app: StudioApp, id: WidgetId) needs { WinSys, st
     paint_main(mut app)
 }
 
-// DirectWrite's Segoe Fluent Icons, included in Windows 11.
+// Shared glyphs in Segoe Fluent Icons and Segoe MDL2 Assets.
 priv const ICON_SCREEN: str = ""
 priv const ICON_WINDOW: str = ""
 priv const ICON_AUDIO: str = ""

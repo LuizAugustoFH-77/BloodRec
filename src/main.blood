@@ -28,7 +28,7 @@ priv fn resolve_cli_lang(args: [str]) -> UiLanguage needs { std.sys.Env, std.sys
 priv fn print_help(lang: UiLanguage) needs { WinSys } {
     let msg = match lang {
         .Pt => """
-BloodRec - Gravador de tela ultraleve para Windows 11 (AMD AMF / DXGI / WGC / WASAPI)
+BloodRec - Gravador de tela ultraleve para Windows (AMD AMF / DXGI / WGC / WASAPI)
 
 Uso:
   BloodRec.exe                       Abre a interface gráfica Studio
@@ -54,7 +54,7 @@ Uso:
       --out caminho.mp4
 """,
         .En => """
-BloodRec - Ultra-lightweight screen recorder for Windows 11 (AMD AMF / DXGI / WGC / WASAPI)
+BloodRec - Ultra-lightweight screen recorder for Windows (AMD AMF / DXGI / WGC / WASAPI)
 
 Usage:
   BloodRec.exe                       Opens the Studio GUI

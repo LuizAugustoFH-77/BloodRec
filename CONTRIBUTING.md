@@ -4,7 +4,7 @@ Contributions and bug reports are welcome. Describe the problem and the behavior
 
 ## Build requirements
 
-- Windows 11 x64 and PowerShell 5.1 or later.
+- Windows x64 and PowerShell 5.1 or later.
 - Blood 0.0.23 at `%USERPROFILE%\.blood\toolchains\v0.0.23\bin` or on `PATH`.
 - LLVM tools, including `clang.exe`, `lld-link.exe`, and `llvm-rc.exe`, at `C:\Program Files\LLVM\bin`.
 - Visual Studio 2019 or 2022 C++ Build Tools or Community, with the Windows SDK. `build.ps1` searches its listed `vcvars64.bat` locations. Adjust the script for another installation layout.

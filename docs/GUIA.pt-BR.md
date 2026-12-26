@@ -1,10 +1,12 @@
-# BloodRec para Windows 11
+# BloodRec para Windows
 
 **[Baixar BloodRec.exe para Windows x64](https://github.com/LuizAugustoFH-77/BloodRec/releases/latest/download/BloodRec.exe)** · [Versões e somas SHA-256](https://github.com/LuizAugustoFH-77/BloodRec/releases/latest) · [English](../README.md)
 
 O BloodRec grava a tela inteira ou uma janela em MP4. Você pode incluir o som do sistema, o microfone e o cursor. Basta abrir o executável. Para gravar, o computador precisa de uma GPU com Direct3D 11 e de um codificador compatível com AMD AMF ou H.264 pelo Media Foundation.
 
 ![Janela principal do BloodRec em português](bloodrec.png)
+
+Para controlar o cursor e ocultar o gravador na captura, recomendamos o Windows x64 a partir da compilação 19041. Uma borda do sistema pode aparecer ao gravar uma janela. Se o Windows informar que falta `VCRUNTIME140.dll`, instale o [Microsoft Visual C++ Redistributable x64](https://aka.ms/vc14/vc_redist.x64.exe).
 
 ## Primeira gravação
 
